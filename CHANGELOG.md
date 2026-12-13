@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.1
+
+### Fixes
+
+- Report push to the maintenance repository: the rebase on commits pushed during the run now uses the bot
+  identity (CI runners have none), and a failed rebase is aborted instead of blocking the commits of the
+  next sites. The cause of a failed push is logged.
+- A site updated successfully whose report could not be pushed is no longer reported as an error: it is
+  flagged ("Report not pushed") in the logs and the job summary, and the CLI exits with code 1.
+
 ## 2.0.0
 
 ### Breaking changes

@@ -12,6 +12,7 @@ import { createScreenshots } from "./steps/createScreenshots.js";
 import { mergePullRequest } from "./steps/mergePullRequest.js";
 import { recordTrace } from "./steps/recordTrace.js";
 import { updateModules } from "./steps/updateModules.js";
+import { summarizeStderr } from "./utils/exec.js";
 import { logger } from "./utils/logger.js";
 import { generateFullReport } from "./utils/markdownGenerator.js";
 import { notify } from "./utils/notifiers/index.js";
@@ -110,9 +111,15 @@ export async function processSite(site, { date, dryRun = false, systemHugo = fal
       merged,
     };
 
-    // 9–10. Push the report, notify
+    // 9–10. Push the report, notify. The site itself was handled: a report that could not
+    // be pushed is flagged, it does not turn the update into an error
     if (!dryRun) {
-      await commitMaintenance(site, date);
+      try {
+        await commitMaintenance(site, date);
+      } catch (err) {
+        result.reportError = err.message;
+        logger.error(`Report of ${site.name} not pushed: ${summarizeStderr(err.message) || err.message}`);
+      }
       await notify(result);
     }
 

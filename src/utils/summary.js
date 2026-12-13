@@ -14,13 +14,16 @@ export async function writeSummary(results, date) {
   const counts = Object.groupBy(results, (result) => result.status);
   const recap = Object.entries(counts).map(([status, items]) => `${items.length} ${status}`).join(", ");
   logger.info(`Done: ${recap || "nothing to do"}`);
+  const unpushed = results.filter((result) => result.reportError).map((result) => result.site.name);
+  if (unpushed.length > 0) logger.error(`Reports not pushed: ${unpushed.join(", ")}`);
 
   const file = process.env.GITHUB_STEP_SUMMARY;
   if (!file || results.length === 0) return;
 
-  const rows = results.map(({ site, status, version, prUrl, merged, error, diffPages = [] }) => {
+  const rows = results.map(({ site, status, version, prUrl, merged, error, reportError, diffPages = [] }) => {
     const pr = prUrl ? `[PR](${prUrl})${merged ? " merged" : " open"}` : "";
-    const details = (error ? redact(error).split("\n")[0] : diffPages.join(", ")).replaceAll("|", "\\|");
+    const problem = error ?? (reportError && `⚠️ Report not pushed: ${reportError}`);
+    const details = (problem ? redact(problem).split("\n")[0] : diffPages.join(", ")).replaceAll("|", "\\|");
     return `| ${site.title} | ${site.group} | ${version ?? site.version ?? "?"} | ${ICONS[status] ?? ""} ${status} | ${pr} | ${details} |`;
   });
 

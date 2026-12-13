@@ -50,7 +50,7 @@ try {
     dryRun: args.values["dry-run"],
     systemHugo: args.values["system-hugo"],
   });
-  if (results.some((result) => result.status === "Error")) process.exitCode = 1;
+  if (results.some((result) => result.status === "Error" || result.reportError)) process.exitCode = 1;
 } catch (err) {
   logger.error(`Fatal error: ${err.message}`);
   process.exitCode = 1;

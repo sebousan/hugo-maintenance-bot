@@ -1,6 +1,6 @@
 // steps/commitMaintenance.js
 import { setTimeout as sleep } from "node:timers/promises";
-import { run } from "../utils/exec.js";
+import { run, summarizeStderr } from "../utils/exec.js";
 import { pathExists } from "../utils/file.js";
 import { currentBranch, gitIdentityEnv } from "../utils/git.js";
 import { logger } from "../utils/logger.js";
@@ -35,16 +35,21 @@ export async function commitMaintenance(site, date, { attempts = 3 } = {}) {
   );
 
   const branch = await currentBranch();
+  // Rebasing rewrites the commit: it needs the committer identity too (CI runners have none)
+  const identityEnv = { ...process.env, ...gitIdentityEnv() };
   for (let attempt = 1; ; attempt++) {
     try {
-      // Other runs (groups scheduled the same day) may have pushed in the meantime
-      await run("git", ["pull", "--rebase", "--autostash", "origin", branch]);
+      // Someone or another run may have pushed in the meantime
+      await run("git", ["pull", "--rebase", "--autostash", "origin", branch], { env: identityEnv });
       await run("git", ["push", "origin", `HEAD:${branch}`]);
       logger.success(`Screenshots and report pushed to ${branch}`);
       return true;
     } catch (err) {
+      // Never leave a rebase half done: it would block the next commits (other sites of the run)
+      await run("git", ["rebase", "--abort"]).catch(() => {});
       if (attempt >= attempts) throw err;
-      logger.warn(`Push failed (${err.message.split("\n")[0]}), retrying…`);
+      const cause = summarizeStderr(err.message) || err.message.split("\n")[0];
+      logger.warn(`Push failed (${cause}), retrying…`);
       await sleep(attempt * 3_000);
     }
   }
