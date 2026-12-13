@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0
+
+### Features
+
+- `--pull-requests`: follows up the pull requests left open by failed updates (`Fail` reports). One
+  merged or closed since is recorded in its report (`resolution: merged | closed`, `resolvedAt`), the
+  reports are pushed in one commit and each resolution is notified: merged in green, closed in red.
+  Meant for a frequent, light scheduled job (see `examples/pull-requests.yml`).
+
 ## 2.0.1
 
 ### Fixes

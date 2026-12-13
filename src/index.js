@@ -1,10 +1,11 @@
 // index.js
 import { processSite } from "./processSite.js";
 import { recordTrace } from "./steps/recordTrace.js";
+import { syncPullRequests } from "./steps/syncPullRequests.js";
 import { isCI } from "./utils/ci.js";
 import { logger } from "./utils/logger.js";
 import { notify } from "./utils/notifiers/index.js";
-import { writeSummary } from "./utils/summary.js";
+import { writePullRequestsSummary, writeSummary } from "./utils/summary.js";
 import { loadSites, selectSites } from "./utils/websites.js";
 
 /**
@@ -13,11 +14,25 @@ import { loadSites, selectSites } from "./utils/websites.js";
  * @param {string|null} [options.target] - null = every site, a group (datas/<group>/) or a site name
  * @param {boolean} [options.dryRun] - No push, pull request, merge, maintenance commit or notification
  * @param {boolean} [options.systemHugo] - Build with the hugo of the PATH, not the version pinned for each site
+ * @param {boolean} [options.pullRequests] - Only follow up the pull requests of failed updates (see syncPullRequests)
  * @returns {Promise<Array<Object>>} One result per site; status is OK, Fail, Unchanged or Error
+ *   (pullRequests: one result per pull request; status is Open, Fixed, Closed or Error)
  */
 export async function main(options = {}) {
-  const { target = null, dryRun = false, systemHugo = false } =
-    typeof options === "string" || options === null ? { target: options } : options;
+  const {
+    target = null,
+    dryRun = false,
+    systemHugo = false,
+    pullRequests = false,
+  } = typeof options === "string" || options === null ? { target: options } : options;
+
+  if (pullRequests) {
+    // Every site: titles and URLs of the notifications
+    const { sites } = await loadSites(null);
+    const results = await syncPullRequests({ sites, dryRun });
+    await writePullRequestsSummary(results);
+    return results;
+  }
 
   const { sites, errors, scope } = await loadSites(target);
   if (sites.length === 0 && errors.length === 0) throw new Error(`No site found for "${target ?? "all"}"`);

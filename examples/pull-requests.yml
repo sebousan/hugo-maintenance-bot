@@ -1,0 +1,42 @@
+name: Pull requests
+
+# Follows up the pull requests left open by failed updates: one merged or
+# closed since is recorded in its report, pushed, and notified.
+on:
+  schedule:
+    - cron: '10 7-20 * * 1-5' # every hour, 07:10–20:10 UTC, Monday to Friday
+  workflow_dispatch:
+
+concurrency:
+  group: maintenance-pull-requests
+  cancel-in-progress: false
+
+permissions:
+  contents: write # push the updated reports to this repository
+
+jobs:
+  follow-up:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: yarn
+
+      # Locked versions, no install scripts: this job holds write tokens
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile --production --ignore-scripts
+
+      - name: Follow up pull requests
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          GIT_USER_EMAIL: bot@domain.com
+          GIT_USER_NAME: '[Bot] Maintenance'
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          FORCE_COLOR: '1'
+        run: yarn start --pull-requests

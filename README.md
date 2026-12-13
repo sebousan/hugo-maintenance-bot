@@ -44,6 +44,9 @@ npx hugo-maintenance folder --dry-run
 
 # Build with the hugo of the PATH instead of each site's pinned version
 npx hugo-maintenance website --system-hugo
+
+# Follow up the pull requests left open by failed updates (no module update)
+npx hugo-maintenance --pull-requests
 ```
 
 The command exits with code 1 when a site failed (invalid config, build error…), so that CI shows it.
@@ -109,6 +112,14 @@ than the one it builds with.
 Screenshots go to `static/images/screenshots/<name>/<YYYY-MM-DD>/{before,after,compare}/`.
 In GitHub Actions, a recap table is also added to the job summary.
 
+### Pull requests of failed updates
+
+A `Fail` report leaves its pull request open for review. `--pull-requests` checks these pull requests
+on GitHub: one merged or closed since is recorded in its report (`resolution: merged` or `closed`,
+`resolvedAt`), the reports are pushed in one commit, and each resolution is notified
+(merged in green, closed in red). Run it on a frequent schedule to be told as soon as a fix is merged
+(see [examples/pull-requests.yml](examples/pull-requests.yml)).
+
 ## Environment Variables
 
 | Variable | Required | Description |
@@ -154,6 +165,9 @@ This workflow:
 2. Sets up Node.js and Hugo
 3. Installs the locked dependencies (without install scripts) and the Playwright browser
 4. Runs the maintenance script for your websites
+
+[examples/pull-requests.yml](examples/pull-requests.yml) follows up the pull requests of failed updates
+every hour of the working day: a light job (no Hugo, no browser).
 
 ## Development
 

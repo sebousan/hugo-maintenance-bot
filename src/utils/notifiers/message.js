@@ -8,7 +8,13 @@ const STATUSES = {
   OK: { icon: "✅", label: "No visual difference" },
   Fail: { icon: "❌", label: "Visual differences detected: review needed" },
   Error: { icon: "💥", label: "Maintenance failed" },
+  // Follow-up of the pull request of a failed update (see syncPullRequests)
+  Fixed: { icon: "✅", label: "Visual differences reviewed: pull request merged" },
+  Closed: { icon: "🚫", label: "Pull request closed without merging: modules not updated" },
 };
+
+/** Statuses notified in green */
+const SUCCESSES = new Set(["OK", "Fixed"]);
 
 const truncate = (text, max = MAX_FIELD_LENGTH) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -18,7 +24,7 @@ const truncate = (text, max = MAX_FIELD_LENGTH) => (text.length > max ? `${text.
  *
  * @param {Object} params
  * @param {Object} params.site - Normalized site config
- * @param {string} params.status - "OK", "Fail" or "Error"
+ * @param {string} params.status - "OK", "Fail" or "Error"; "Fixed" or "Closed" for the follow-up of a pull request
  * @param {string|null} [params.prUrl] - Pull request URL
  * @param {boolean} [params.merged] - Whether the pull request was merged
  * @param {string|null} [params.version] - Hugolify major version
@@ -61,7 +67,7 @@ export function buildNotificationPayload({
 
   return {
     title: truncate(`${icon} ${site.title} — Hugo modules update`, 250),
-    isFail: status !== "OK" || (Boolean(prUrl) && !merged),
+    isFail: !SUCCESSES.has(status) || (Boolean(prUrl) && !merged),
     fields,
   };
 }
