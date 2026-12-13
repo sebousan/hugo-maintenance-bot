@@ -1,50 +1,38 @@
 // utils/file.js
-import fs from "fs";
-import path from "path";
+import { access, mkdir, writeFile as fsWriteFile } from "node:fs/promises";
+import path from "node:path";
 import YAML from "yaml";
-import { logger } from "./logger.js";
 
 /**
- * Reads a YAML file and parses it into a JS object
+ * Writes a file, creating its parent folders
+ * @param {string} filePath
+ * @param {string|Buffer} content
+ * @returns {Promise<void>}
  */
-export function readYAML(filePath) {
+export async function writeFile(filePath, content) {
+  await mkdir(path.dirname(filePath), { recursive: true });
+  await fsWriteFile(filePath, content);
+}
+
+/**
+ * Checks whether a path exists
+ * @param {string} filePath
+ * @returns {Promise<boolean>}
+ */
+export async function pathExists(filePath) {
   try {
-    const data = fs.readFileSync(filePath, "utf8");
-    return YAML.parse(data);
-  } catch (err) {
-    logger.error(`Failed to read YAML file ${filePath}: ${err.message}`);
-    throw err;
+    await access(filePath);
+    return true;
+  } catch {
+    return false;
   }
 }
 
 /**
- * Writes a JS object to YAML
+ * Builds a front matter block; values are YAML-escaped (titles with ":" etc.)
+ * @param {Record<string, unknown>} data
+ * @returns {string}
  */
-export function writeYAML(filePath, data) {
-  try {
-    fs.writeFileSync(filePath, YAML.stringify(data));
-    logger.success(`Wrote YAML: ${filePath}`);
-  } catch (err) {
-    logger.error(`Failed to write YAML: ${err.message}`);
-  }
-}
-
-/**
- * Writes a text/JSON file
- */
-export function writeFile(filePath, content) {
-  try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, content);
-    logger.success(`Saved file: ${filePath}`);
-  } catch (err) {
-    logger.error(`Failed to save file: ${filePath} → ${err.message}`);
-  }
-}
-
-/**
- * Checks if a file exists
- */
-export function fileExists(filePath) {
-  return fs.existsSync(filePath);
+export function frontMatter(data) {
+  return `---\n${YAML.stringify(data)}---\n`;
 }

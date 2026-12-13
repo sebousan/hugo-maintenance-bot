@@ -4,40 +4,54 @@ on:
   schedule:
     - cron: '0 3 1 */2 *' # Every 2 months at 03:00 UTC
   workflow_dispatch:
+    inputs:
+      target:
+        description: 'Group (datas/<group>/) or site name — empty for every site'
+        required: false
+        type: string
 
-env:
-  GIT_USER_EMAIL: "bot@domain.com"
-  GIT_USER_NAME: "[Bot] Maintenance"
-  DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+concurrency:
+  group: maintenance-${{ inputs.target || 'all' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write # push screenshots and reports to this repository
 
 jobs:
   maintenance:
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
-          cache: 'yarn'
+          node-version: 24
+          cache: yarn
 
+      # Each site is built with the Hugo of its netlify.toml (downloaded by the bot):
+      # this one is only used for sites that pin no version
       - name: Setup Hugo
-        uses: peaceiris/actions-hugo@v2
+        uses: peaceiris/actions-hugo@v3
         with:
-          hugo-version: 'latest'
+          hugo-version: latest
           extended: true
 
+      # Locked versions, no install scripts: this job holds write tokens
       - name: Install dependencies
-        run: yarn install --frozen-lockfile
+        run: yarn install --frozen-lockfile --production --ignore-scripts
 
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright browser
+        run: yarn playwright install --with-deps chromium
 
       - name: Run maintenance
         env:
+          TARGET: ${{ inputs.target }}
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-          GIT_USER_EMAIL: ${{ env.GIT_USER_EMAIL }}
-          GIT_USER_NAME: ${{ env.GIT_USER_NAME }}
-        run: yarn start websites
+          GIT_USER_EMAIL: bot@domain.com
+          GIT_USER_NAME: '[Bot] Maintenance'
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          FORCE_COLOR: '1'
+        run: yarn start ${TARGET:+"$TARGET"}

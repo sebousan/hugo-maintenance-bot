@@ -27,23 +27,30 @@
     ],
     "license": "MIT",
     "main": "src/index.js",
+    "exports": {
+        ".": "./src/index.js",
+        "./package.json": "./package.json"
+    },
     "bin": {
         "hugo-maintenance": "./bin/cli.js"
     },
+    "files": [
+        "bin",
+        "src",
+        "CHANGELOG.md"
+    ],
     "type": "module",
     "scripts": {
-        "test": "echo \"Error: no test specified\" && exit 1"
+        "test": "node --test"
     },
     "dependencies": {
-        "@octokit/rest": "^20.0.2",
-        "chalk": "^5.3.0",
-        "dotenv": "^17.2.3",
-        "pixelmatch": "^5.3.0",
-        "playwright": "^1.56.1",
-        "pngjs": "^6.0.0",
-        "yaml": "^2.3.4"
+        "@octokit/rest": "^22.0.1",
+        "pixelmatch": "^8.0.0",
+        "playwright": "^1.66.0",
+        "pngjs": "^7.0.0",
+        "yaml": "^2.9.1"
     },
     "engines": {
-        "node": ">=18"
+        "node": ">=22"
     }
 }

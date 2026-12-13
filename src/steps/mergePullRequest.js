@@ -1,174 +1,75 @@
 // steps/mergePullRequest.js
-import { getOctokit } from '../utils/github.js';
-import { logger } from '../utils/logger.js';
+import { setTimeout as sleep } from "node:timers/promises";
+import { getOctokit, splitRepo } from "../utils/github.js";
+import { logger } from "../utils/logger.js";
+
+/** mergeable_state values meaning "ready to merge" */
+const READY_STATES = new Set(["clean", "has_hooks"]);
 
 /**
- * Wait for PR checks to complete
- * @param {Object} octokit - GitHub API client
- * @param {string} owner - Repository owner
- * @param {string} repoName - Repository name
- * @param {number} prNumber - PR number
- * @param {number} maxRetries - Maximum retry attempts
- * @param {number} delayMs - Delay between retries in ms
+ * Waits until GitHub has computed the mergeability and the checks are green
+ * @param {import("@octokit/rest").Octokit} octokit
+ * @param {{ owner: string, repo: string, pull_number: number }} params
+ * @param {{ attempts?: number, delayMs?: number }} [options]
+ * @returns {Promise<"ready"|"merged"|"conflict"|"timeout">}
  */
-async function waitForChecks(octokit, owner, repoName, prNumber, maxRetries = 30, delayMs = 2000) {
-  for (let i = 0; i < maxRetries; i++) {
+async function waitUntilMergeable(octokit, params, { attempts = 30, delayMs = 2_000 } = {}) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const { data: pr } = await octokit.pulls.get({
-        owner,
-        repo: repoName,
-        pull_number: prNumber
-      });
-
-      logger.info(`🔍 Check PR status (attempt ${i + 1}/${maxRetries}): mergeable=${pr.mergeable}, state=${pr.mergeable_state}`);
-
-      // mergeable_state: clean = ready, dirty = conflicts, blocked = checks failing, unknown = pending
-      if (pr.mergeable_state === 'clean') {
-        logger.success(`✅ PR checks passed, ready to merge`);
-        return true;
-      }
-
-      if (pr.mergeable_state === 'dirty') {
-        logger.error(`❌ PR has conflicts, cannot merge`);
-        return false;
-      }
-
-      if (pr.mergeable_state === 'blocked') {
-        logger.warn(`⏳ PR checks are failing, waiting...`);
-        await new Promise(resolve => setTimeout(resolve, delayMs));
-        continue;
-      }
-
-      // unknown or other states - wait and retry
-      logger.info(`⏳ PR state is ${pr.mergeable_state}, waiting for checks...`);
-      await new Promise(resolve => setTimeout(resolve, delayMs));
+      const { data: pr } = await octokit.rest.pulls.get(params);
+      if (pr.merged) return "merged";
+      if (pr.mergeable && READY_STATES.has(pr.mergeable_state)) return "ready";
+      if (pr.mergeable_state === "dirty") return "conflict";
+      logger.info(`PR #${params.pull_number} is "${pr.mergeable_state}", waiting… (${attempt}/${attempts})`);
     } catch (err) {
-      logger.error(`⚠️ Error checking PR status: ${err.message}`);
-      await new Promise(resolve => setTimeout(resolve, delayMs));
+      logger.warn(`Could not read PR #${params.pull_number}: ${err.message}`);
     }
+    await sleep(delayMs);
   }
-
-  logger.error(`❌ Checks did not pass after ${maxRetries * delayMs / 1000}s`);
-  return false;
+  return "timeout";
 }
 
 /**
- * Merge a Pull Request if all checks are OK
- * @param {Object} site - Site configuration
- * @param {string} branchName - Branch name to merge
- * @param {number} prNumber - PR number (optional)
- * @param {string} [mergeMethod='squash'] - Merge method (squash, merge, rebase)
- * @returns {Promise<{status: string, mergeSha?: string, error?: string}>}
+ * Merges a pull request once it is mergeable, then deletes its branch ("archive")
+ * @param {Object} site - Normalized site config
+ * @param {Object} options
+ * @param {number} options.prNumber
+ * @param {string} options.branchName
+ * @param {"squash"|"merge"|"rebase"} [options.mergeMethod]
+ * @returns {Promise<{ merged: boolean, sha?: string, reason?: string }>}
  */
-export async function mergePullRequest(site, branchName, prNumber = null, mergeMethod = 'squash') {
-  if (!site?.repository?.repo) {
-    logger.error('❌ Invalid site configuration: missing repository.repo');
-    return { status: "error", error: "Invalid site configuration" };
-  }
-
+export async function mergePullRequest(site, { prNumber, branchName, mergeMethod = "squash" }) {
   const octokit = getOctokit();
-  const [owner, repoName] = site.repository.repo.split('/');
-  const baseBranch = site.repository.branch || 'main';
+  const { owner, repo } = splitRepo(site.repository.repo);
+  const params = { owner, repo, pull_number: prNumber };
 
   try {
-    logger.info(`🔄 Attempting to merge PR for branch ${branchName}...`);
-
-    // 1. Get PR if number not provided
-    if (!prNumber) {
-      const { data: prs } = await octokit.pulls.list({
-        owner,
-        repo: repoName,
-        head: `${owner}:${branchName}`,
-        base: baseBranch,
-        state: 'open'
-      });
-
-      if (prs.length === 0) {
-        logger.error(`❌ No open PR found for branch ${branchName}`);
-        return { status: "error", error: "No open PR found" };
-      }
-      prNumber = prs[0].number;
-      logger.info(`📋 Found PR #${prNumber} for branch ${branchName}`);
+    const state = await waitUntilMergeable(octokit, params);
+    if (state === "merged") return { merged: true };
+    if (state !== "ready") {
+      logger.warn(`PR #${prNumber} left open: ${state}`);
+      return { merged: false, reason: state };
     }
 
-    // 2. Check if already merged
-    const { data: prCheck } = await octokit.pulls.get({
-      owner,
-      repo: repoName,
-      pull_number: prNumber
-    });
-
-    if (prCheck.merged) {
-      logger.info(`ℹ️ PR #${prNumber} is already merged`);
-      return { status: "already_merged", mergeSha: prCheck.merge_commit_sha };
-    }
-
-    // 3. Wait for checks to pass
-    logger.info(`⏳ Waiting for PR checks to complete...`);
-    const checksReady = await waitForChecks(octokit, owner, repoName, prNumber);
-
-    if (!checksReady) {
-      logger.error(`❌ PR #${prNumber} checks failed or timed out`);
-      return { status: "error", error: "Checks failed or timed out" };
-    }
-
-    // 4. Final check before merge
-    const { data: prFinal } = await octokit.pulls.get({
-      owner,
-      repo: repoName,
-      pull_number: prNumber
-    });
-
-    if (!prFinal.mergeable) {
-      logger.error(`❌ PR #${prNumber} is not mergeable`);
-      return { status: "error", error: "PR not mergeable" };
-    }
-
-    // 5. Merge the PR
-    const { data: mergeResult } = await octokit.pulls.merge({
-      owner,
-      repo: repoName,
-      pull_number: prNumber,
+    const { data } = await octokit.rest.pulls.merge({
+      ...params,
       merge_method: mergeMethod,
       commit_title: `chore: merge ${branchName} updates`,
-      commit_message: `Automated merge of Hugo modules updates from ${branchName}`
+      commit_message: `Automated merge of Hugo modules updates from ${branchName}`,
     });
+    logger.success(`PR #${prNumber} merged (${mergeMethod})`);
 
-    logger.success(`✅ Successfully merged PR #${prNumber} with method ${mergeMethod}`);
-
-    // 6. Delete the branch after successful merge
     try {
-      logger.info(`🗑️ Deleting branch ${branchName}...`);
-      await octokit.git.deleteRef({
-        owner,
-        repo: repoName,
-        ref: `heads/${branchName}`
-      });
-      logger.success(`✅ Branch ${branchName} deleted`);
+      await octokit.rest.git.deleteRef({ owner, repo, ref: `heads/${branchName}` });
+      logger.success(`Branch ${branchName} deleted`);
     } catch (err) {
-      logger.warn(`⚠️ Failed to delete branch ${branchName}: ${err.message}`);
-      // Don't fail the merge if branch deletion fails
+      logger.warn(`Failed to delete branch ${branchName}: ${err.message}`);
     }
 
-    return {
-      status: "success",
-      mergeSha: mergeResult.sha,
-      prNumber: prFinal.number
-    };
+    return { merged: true, sha: data.sha };
   } catch (err) {
-    logger.error(`❌ Failed to merge PR: ${err.message}`);
-
-    if (err.status === 405) {
-      logger.error("🔒 Merge method not allowed or PR not mergeable");
-      return { status: "error", error: "Merge not allowed" };
-    } else if (err.status === 404) {
-      logger.error("📋 PR not found");
-      return { status: "error", error: "PR not found" };
-    } else if (err.status === 403) {
-      logger.error("🔒 Permission denied. Check your GitHub token permissions.");
-      return { status: "error", error: "Permission denied" };
-    }
-
-    return { status: "error", error: err.message };
+    const hint = { 403: " (check the GitHub token permissions)", 405: " (merge not allowed)" }[err.status] ?? "";
+    logger.error(`Failed to merge PR #${prNumber}: ${err.message}${hint}`);
+    return { merged: false, reason: err.message };
   }
 }

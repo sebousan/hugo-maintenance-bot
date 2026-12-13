@@ -1,5 +1,9 @@
 // utils/notifiers/slack.js
+import { postJson } from "./http.js";
 import { buildNotificationPayload } from "./message.js";
+
+/** Escapes the characters Slack interprets in mrkdwn text */
+const escapeMrkdwn = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /**
  * Sends a notification to a Slack channel via incoming webhook
@@ -10,30 +14,17 @@ export async function notifySlack(params) {
   const webhookUrl = process.env.SLACK_WEBHOOK_URL;
   if (!webhookUrl) return;
 
-  const { title, isFail, fields } = buildNotificationPayload(params);
+  const { title, fields } = buildNotificationPayload(params);
 
-  // Build Slack Block Kit blocks
-  const blocks = [
-    {
-      type: "header",
-      text: { type: "plain_text", text: title, emoji: true }
-    },
-    { type: "divider" }
-  ];
-
-  // Map common fields to Slack section blocks
-  fields.forEach(f => {
-    blocks.push({
-      type: "section",
-      fields: [
-        { type: "mrkdwn", text: `*${f.name}*\n${f.value}` }
-      ]
-    });
-  });
-
-  await fetch(webhookUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ blocks })
+  await postJson(webhookUrl, {
+    text: title, // fallback for notifications
+    blocks: [
+      { type: "header", text: { type: "plain_text", text: title, emoji: true } },
+      { type: "divider" },
+      ...fields.map((field) => ({
+        type: "section",
+        text: { type: "mrkdwn", text: `*${escapeMrkdwn(field.name)}*\n${escapeMrkdwn(field.value)}` },
+      })),
+    ],
   });
 }

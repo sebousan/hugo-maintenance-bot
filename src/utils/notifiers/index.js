@@ -6,27 +6,21 @@ import { notifySlack } from "./slack.js";
 // Registry of available notifiers, each activated by its env var
 const NOTIFIERS = [
   { name: "discord", envVar: "DISCORD_WEBHOOK_URL", fn: notifyDiscord },
-  { name: "slack",   envVar: "SLACK_WEBHOOK_URL",   fn: notifySlack   },
+  { name: "slack", envVar: "SLACK_WEBHOOK_URL", fn: notifySlack },
   // To add a new channel, register it here:
   // { name: "email", envVar: "SMTP_HOST", fn: notifyEmail },
 ];
 
 /**
- * Sends notifications to all configured channels
- * @param {Object} params - Notification parameters
- * @param {string} params.siteName - Site name
- * @param {string} params.date - Date in YYYY-MM-DD format
- * @param {string} params.status - Status of the update (OK/Fail)
- * @param {string|null} params.prUrl - Pull request URL
- * @param {Array<string>} params.diffPages - Pages with visual differences
- * @param {Array<Object>} params.updatedModules - Updated Hugo modules
+ * Sends notifications to all configured channels (a failing channel never stops the run)
+ * @param {Object} params - Site result (see buildNotificationPayload)
  * @returns {Promise<void>}
  */
 export async function notify(params) {
-  const active = NOTIFIERS.filter(n => process.env[n.envVar]);
+  const active = NOTIFIERS.filter((notifier) => process.env[notifier.envVar]);
 
   if (active.length === 0) {
-    logger.info("ℹ️ No notifier configured, skipping notifications.");
+    logger.info("No notifier configured, skipping notifications.");
     return;
   }
 
@@ -34,9 +28,9 @@ export async function notify(params) {
     active.map(async (notifier) => {
       try {
         await notifier.fn(params);
-        logger.success(`✅ Notification sent via ${notifier.name}`);
+        logger.success(`Notification sent via ${notifier.name}`);
       } catch (err) {
-        logger.error(`❌ Failed to send notification via ${notifier.name}: ${err.message}`);
+        logger.error(`Failed to send notification via ${notifier.name}: ${err.message}`);
       }
     })
   );

@@ -1,0 +1,47 @@
+# Changelog
+
+## 2.0.0
+
+### Breaking changes
+
+- Node.js ≥ 22 (was ≥ 18).
+- Each site is updated and built with the Hugo version it is deployed with (`HUGO_VERSION` of its
+  `netlify.toml`), downloaded from the Hugo releases, checked and cached. `--system-hugo` keeps the
+  previous behaviour (the `hugo` of the PATH).
+- Every run leaves a report and commits it to the maintenance repository, also when nothing was updated
+  (`status: Unchanged`) or when the run failed (`status: Error`): the maintenance website must handle
+  these statuses.
+- Site configs are validated: an invalid config is reported as an `Error`, the other sites are still processed.
+- The CLI exits with code 1 when a site failed or a config is invalid.
+- `.env` is read by the CLI only: code calling `main()` sets its environment itself.
+- `main()` takes options (`{ target, dryRun, systemHugo }`; a target string still works), returns one
+  result per site and no longer exits the process.
+- The package only exposes `main()` (`exports`): its internal modules can no longer be imported.
+- `chalk` and `dotenv` are no longer dependencies.
+
+### Features
+
+- `autoUpdate: false` in a site config: the site is left out of runs on every site or on a group, and
+  still processed when targeted by name.
+- `version` in a site config (Hugolify major version), with a warning when it does not match `go.mod`.
+- `--dry-run`: update, build, screenshots and report only, without push, pull request, merge, commit or
+  notification.
+- New report front matter: `version`, `theme` and `admin` (Hugolify versions on the branch), `css`
+  (`DS` or `BS`), `hugo` and `go` (versions of production), `modules`, `pullRequest`.
+- A report without update or on error never overwrites the update report of the same day.
+- Recap table in the GitHub Actions job summary, logs grouped by site.
+- A warning when a site is built with another Hugo minor version than production.
+
+### Fixes and security
+
+- Commands run without a shell; the GitHub token goes through an HTTP header in the environment, never
+  in command lines, remote URLs, `.git/config` or logs; secrets are removed from the environment of
+  third-party code (`npm install` scripts, PostCSS…); git hooks of the cloned sites are not run.
+- Build errors are reported with their cause (from stdout and stderr, module cache paths shortened).
+- Screenshots: one browser context per device, media blocked, fonts awaited, animations disabled;
+  an HTTP error counts as a failure.
+- Comparison: a change of page size counts as a difference, a missing screenshot is reported, diff
+  images are kept for the flagged pages only.
+- Pull requests are merged once GitHub reports them mergeable.
+- The local static server blocks path traversal and serves the 404 page.
+- Commits to the maintenance repository retry with a rebase when another run pushed meanwhile.

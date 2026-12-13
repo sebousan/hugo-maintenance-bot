@@ -1,55 +1,67 @@
 // utils/notifiers/message.js
+import { redact } from "../logger.js";
+
+/** Discord rejects embed field values over 1024 characters */
+const MAX_FIELD_LENGTH = 1000;
+
+const STATUSES = {
+  OK: { icon: "✅", label: "No visual difference" },
+  Fail: { icon: "❌", label: "Visual differences detected: review needed" },
+  Error: { icon: "💥", label: "Maintenance failed" },
+};
+
+const truncate = (text, max = MAX_FIELD_LENGTH) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 /**
- * Builds a normalized notification payload from maintenance result data.
- * Each notifier (Discord, Slack, email...) consumes this common structure
- * and maps it to its own format.
+ * Builds a normalized notification payload from a site result.
+ * Each notifier (Discord, Slack…) maps this common structure to its own format.
  *
  * @param {Object} params
- * @param {string} params.siteName - Site name
- * @param {string} params.date - Date in YYYY-MM-DD format
- * @param {string} params.status - Status of the update ('OK' / 'Fail')
- * @param {string|null} params.prUrl - Pull request URL
- * @param {string|null} params.siteUrl - Site URL
- * @param {Array<string>} params.diffPages - Pages with visual differences
- * @param {Array<Object>} params.updatedModules - Updated Hugo modules
- * @returns {{
- *   title: string,
- *   isFail: boolean,
- *   fields: Array<{ name: string, value: string }>
- * }}
+ * @param {Object} params.site - Normalized site config
+ * @param {string} params.status - "OK", "Fail" or "Error"
+ * @param {string|null} [params.prUrl] - Pull request URL
+ * @param {boolean} [params.merged] - Whether the pull request was merged
+ * @param {string|null} [params.version] - Hugolify major version
+ * @param {Array<string>} [params.diffPages] - Pages with visual differences
+ * @param {Array<Object>} [params.updatedModules] - Updated Hugo modules
+ * @param {string} [params.error] - Error message when status is "Error"
+ * @returns {{ title: string, isFail: boolean, fields: Array<{ name: string, value: string }> }}
  */
-export function buildNotificationPayload({ siteName, date, status, prUrl, siteUrl, diffPages, updatedModules }) {
-  const isFail = status === "Fail";
+export function buildNotificationPayload({
+  site,
+  status,
+  prUrl = null,
+  merged = false,
+  version = null,
+  diffPages = [],
+  updatedModules = [],
+  error,
+}) {
+  const { icon, label } = STATUSES[status] ?? STATUSES.Error;
   const fields = [];
 
-  // Updated modules list
-  if (updatedModules?.length > 0) {
-    const moduleNames = updatedModules.map(m => m.file).join(", ");
-    fields.push({ name: "Updated modules", value: moduleNames });
+  let statusText = label;
+  if (status === "OK" && prUrl) statusText += merged ? " — pull request merged" : " — pull request NOT merged";
+  fields.push({ name: "Status", value: statusText });
+
+  if (version ?? site.version) fields.push({ name: "Hugolify", value: version ?? site.version });
+
+  if (updatedModules.length > 0) {
+    const modules = updatedModules.map((m) => `${m.path}: ${m.before ?? "∅"} → ${m.after ?? "∅"}`).join("\n");
+    fields.push({ name: "Updated modules", value: truncate(modules) });
   }
 
-  // Diff pages if any
-  if (isFail && diffPages?.length > 0) {
-    fields.push({
-      name: "Pages with visual differences",
-      value: diffPages.map(p => p || "/").join("\n")
-    });
+  if (diffPages.length > 0) {
+    fields.push({ name: "Pages with visual differences", value: truncate(diffPages.join("\n")) });
   }
 
-  // Pull request link
-  if (prUrl) {
-    fields.push({ name: "Pull request", value: prUrl });
-  }
-
-  // Site URL (only when PR is OK — merged automatically)
-  if (!isFail && siteUrl) {
-    fields.push({ name: "Website", value: siteUrl });
-  }
+  if (error) fields.push({ name: "Error", value: truncate(redact(error)) });
+  if (prUrl) fields.push({ name: "Pull request", value: prUrl });
+  if (site.website?.url) fields.push({ name: "Website", value: site.website.url });
 
   return {
-    title: `${isFail ? "❌" : "✅"} ${siteName} — Hugo modules update`,
-    isFail,
-    fields
+    title: truncate(`${icon} ${site.title} — Hugo modules update`, 250),
+    isFail: status !== "OK" || (Boolean(prUrl) && !merged),
+    fields,
   };
 }

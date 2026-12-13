@@ -8,13 +8,15 @@ An automated maintenance bot for Hugo websites.
 
 It handles:
 
-- Updating Hugo modules
+- Updating Hugo modules (and listing each module with its version before and after)
 - Taking screenshots (before/after)
-- Comparing screenshots
+- Comparing screenshots (a page whose height changed or that could not be captured is flagged)
 - Creating Pull Requests with visual diffs
 - Merging automatically if there are no visual differences
-- Creating content markdown page (for your maintenance report website)
+- Creating content markdown pages (for your maintenance report website) — every run leaves a report, even without update or on error
 - Sending notifications (Discord, Slack, email...)
+
+Requires Node.js 22 or later, Hugo, Go and git.
 
 ## Installation
 
@@ -33,9 +35,27 @@ npx hugo-maintenance
 # Process all sites in a specific folder : datas/folder
 npx hugo-maintenance folder
 
-# Process a specific site : datas/folder/website.yaml
+# Process a specific site : datas/folder/website.yaml (even with autoUpdate: false)
 npx hugo-maintenance website
+
+# Update, build, take screenshots and write the report only:
+# no push, pull request, merge, commit or notification
+npx hugo-maintenance folder --dry-run
+
+# Build with the hugo of the PATH instead of each site's pinned version
+npx hugo-maintenance website --system-hugo
 ```
+
+The command exits with code 1 when a site failed (invalid config, build error…), so that CI shows it.
+
+### Hugo version
+
+Each site is updated and built with the Hugo version it is deployed with: `HUGO_VERSION` of its
+`netlify.toml`. That version is downloaded once from the Hugo GitHub releases (extended edition when
+available), checked against the SHA-256 published with the release, and cached in
+`~/.cache/hugo-maintenance-bot/hugo/<version>/` (see `BOT_CACHE_DIR`). Linux (amd64, arm64) and macOS are
+supported. Without a pinned version, or if the download fails, the bot uses the `hugo` of the PATH and
+warns when its version differs from the site's.
 
 ## Configuration
 
@@ -45,29 +65,72 @@ Example site config (`datas/folder/website.yaml`):
 
 ```yaml
 title: My Site
-name: mysite
+name: mysite             # letters, digits, "-" and "_" only
+locale: fr-FR            # dates of the report (default: en-US)
+version: v2              # optional: Hugolify major version, checked against go.mod
+autoUpdate: true         # optional: false keeps the site out of folder/all runs
+packageManager: yarn     # optional: npm, pnpm or yarn (guessed from the lock file)
 repository:
   branch: main
-  provider: github
+  provider: github       # only GitHub is supported
   repo: username/repo
 website:
   url: https://www.mysite.com
   pages:
     - /
     - /contact/
-screenshots:
+screenshots:             # default: all of them
   - mobile
   - tablet
   - laptop
 ```
 
+Configs are validated before anything runs: values end up in paths, git arguments and URLs.
+An invalid config is reported and skipped; the other sites are still processed.
+
+## Reports
+
+For each site and run, the bot writes `content/websites/<name>/<YYYY-MM-DD>.md` with a `status`:
+
+| Status | Meaning |
+| --- | --- |
+| `OK` | Modules updated, no visual difference: the pull request was merged |
+| `Fail` | Modules updated, visual differences: the pull request is left open |
+| `Unchanged` | No module to update |
+| `Error` | The run failed (clone, build…): the error is in the report |
+
+Other front matter fields, when known: `version` (Hugolify major version, from `go.mod`),
+`theme` and `admin` (versions of `hugolify-theme` and `hugolify-admin` on the branch: after the update
+only when the pull request was merged), `css` (`DS` for `hugolify-theme-design-system`, `BS` for Bootstrap),
+`hugo` and `go` (versions pinned in the site's `netlify.toml`), `modules` (number of updated modules)
+and `pullRequest` (URL). The bot warns when the site is deployed with another Hugo minor version
+than the one it builds with.
+
+Screenshots go to `static/images/screenshots/<name>/<YYYY-MM-DD>/{before,after,compare}/`.
+In GitHub Actions, a recap table is also added to the job summary.
+
 ## Environment Variables
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `GH_TOKEN` | ✅ | GitHub Personal Access Token (PR creation, branch management) |
+| `GH_TOKEN` | ✅ | GitHub Personal Access Token (clone, branch, PR, merge) |
 | `GIT_USER_EMAIL` | ✅ | Git user email for commits |
 | `GIT_USER_NAME` | ✅ | Git user name for commits |
+| `BOT_CACHE_DIR` | | Cache folder (Hugo binaries); default `$XDG_CACHE_HOME/hugo-maintenance-bot` or `~/.cache/hugo-maintenance-bot` |
+
+For local runs, put them in a `.env` file: it is read by the CLI and never overrides the real environment.
+
+## Security
+
+- Commands run without a shell: config values cannot inject commands.
+- The token is given to git through an HTTP header in the environment (like `actions/checkout`):
+  it never appears in command lines, remote URLs, `.git/config` or the logs.
+- Secrets are removed from the environment of third-party code: `npm install` scripts, PostCSS…
+- Git hooks of the cloned sites are not run; the global git config is never modified.
+- Only tracked files are committed in the sites; only the site's report paths in the maintenance repository.
+- Logs mask the token and webhook URLs.
+- Hugo binaries come from the official GitHub releases, are checked against their published SHA-256
+  and must report the expected version before being cached.
 
 ## Notifications
 
@@ -87,7 +150,14 @@ You can automate the maintenance using GitHub Actions. An example workflow is pr
 
 This workflow:
 
-1. Runs on a schedule (e.g., every 2 months)
+1. Runs on a schedule (e.g., every 2 months) or by hand, for a folder or a site
 2. Sets up Node.js and Hugo
-3. Installs dependencies and Playwright browsers
+3. Installs the locked dependencies (without install scripts) and the Playwright browser
 4. Runs the maintenance script for your websites
+
+## Development
+
+```bash
+npm install
+npm test   # node:test, no extra dependency
+```

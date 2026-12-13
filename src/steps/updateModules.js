@@ -1,143 +1,134 @@
 // steps/updateModules.js
-import { execSync } from 'child_process';
-import { logger } from '../utils/logger.js';
-import { checkHugoModulesChanges } from '../utils/git.js'
-import fs from 'fs';
-import path from 'path';
-import os from 'os';
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { run, safeEnv } from "../utils/exec.js";
+import { pathExists } from "../utils/file.js";
+import { cloneUrl, gitAuthEnv } from "../utils/git.js";
+import { detectHugolifyStack, detectHugolifyVersion, diffGoMod } from "../utils/gomod.js";
+import { logger } from "../utils/logger.js";
+import { resolveHugo } from "../utils/hugo.js";
+import { differentMinor, readToolchain } from "../utils/toolchain.js";
+
+const INSTALL_COMMANDS = {
+  npm: ["npm", ["install", "--no-audit", "--no-fund"]],
+  pnpm: ["pnpm", ["install"]],
+  yarn: ["yarn", ["install"]],
+};
 
 /**
- * Returns the install command for the given package manager
- * @param {string} packageManager - 'yarn' | 'npm' | 'pnpm'
- * @returns {string}
+ * Package manager from the site config, or guessed from the lock file
+ * @param {Object} site
+ * @param {string} cwd
+ * @returns {Promise<"npm"|"pnpm"|"yarn">}
  */
-function getInstallCommand(packageManager) {
-  if (packageManager === 'npm') return 'npm install';
-  if (packageManager === 'pnpm') return 'pnpm install';
-  return 'yarn install';
+async function detectPackageManager(site, cwd) {
+  if (site.packageManager) return site.packageManager;
+  if (await pathExists(path.join(cwd, "pnpm-lock.yaml"))) return "pnpm";
+  if (await pathExists(path.join(cwd, "package-lock.json"))) return "npm";
+  return "yarn";
 }
 
 /**
- * Execute package manager install with retry logic
- * @param {string} tmpPath - Temporary directory path
- * @param {string} packageManager - Package manager to use ('yarn' | 'npm' | 'pnpm')
- * @param {number} maxRetries - Maximum retry attempts
- * @param {number} delayMs - Delay between retries in ms
+ * Installs the site's Node dependencies, retrying (the registry sometimes fails).
+ * Secrets are stripped from the environment: install scripts are third-party code.
+ * @param {Object} site
+ * @param {string} cwd
+ * @param {number} [attempts]
+ * @returns {Promise<void>}
  */
-async function installWithRetry(tmpPath, packageManager = 'yarn', maxRetries = 3, delayMs = 5000) {
-  const installCmd = getInstallCommand(packageManager);
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+async function installDependencies(site, cwd, attempts = 3) {
+  const manager = await detectPackageManager(site, cwd);
+  const [command, args] = INSTALL_COMMANDS[manager];
+
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      logger.info(`📦 Installing Node.js dependencies with ${packageManager} (attempt ${attempt}/${maxRetries})...`);
-      execSync(`cd ${tmpPath} && ${installCmd}`, { stdio: "inherit" });
-      logger.success(`✅ Dependencies installed successfully`);
-      return true;
+      logger.info(`Installing dependencies with ${manager} (attempt ${attempt}/${attempts})…`);
+      await run(command, args, { cwd, env: safeEnv(), stream: true });
+      return;
     } catch (err) {
-      if (attempt === maxRetries) {
-        throw err;
-      }
-
-      // Check if it's a registry/network error
-      const errorMsg = err.message || '';
-      if (errorMsg.includes('500') || errorMsg.includes('registry') || errorMsg.includes('ENOTFOUND')) {
-        logger.warn(`⚠️ Registry error, retrying in ${delayMs / 1000}s...`);
-        await new Promise(resolve => setTimeout(resolve, delayMs));
-        continue;
-      }
-
-      // Other errors - fail immediately
-      throw err;
+      if (attempt === attempts) throw err;
+      logger.warn(`${err.message}, retrying in ${attempt * 5}s…`);
+      await sleep(attempt * 5_000);
     }
   }
 }
 
 /**
- * Updates Hugo modules for a site and builds the static site
- * @param {Object} site - Site configuration object
- * @param {string} date - Date in YYYY-MM-DD format
- * @returns {Promise<Object>} Object containing status, tmpPath, publicPath, hasChanges, and updatedModules
+ * Clones the site, updates its Hugo modules and, when a module version changed, builds it
+ * @param {Object} site - Normalized site config
+ * @param {Object} options
+ * @param {string} options.tmpPath - Empty temporary folder to clone into
+ * @param {boolean} [options.systemHugo] - Use the hugo of the PATH instead of the version pinned for the site
+ * @returns {Promise<{ hasChanges: boolean, updatedModules: Array, version: string|null,
+ *   toolchain: { hugo: string|null, go: string|null },
+ *   stack: Object, updatedStack: Object, publicPath?: string }>}
+ *   `stack`: Hugolify theme / admin versions and CSS framework of the branch (before the update);
+ *   `updatedStack`: the same after the update (what a merged pull request puts on the branch)
  */
-export async function updateModules(site, date) {
-  const tmpPath = path.join(os.tmpdir(), `${site.name}-${Date.now()}`);
-  const token = process.env.GH_TOKEN;
-  const repoUrl = token
-    ? `https://${token}@github.com/${site.repository.repo}.git`
-    : `git@github.com:${site.repository.repo}.git`;
-  const branch = site.repository.branch || "main";
-  const publicPath = path.join(tmpPath, "public");
+export async function updateModules(site, { tmpPath, systemHugo = false }) {
+  const { repo, branch } = site.repository;
+  const gitEnv = { ...process.env, ...gitAuthEnv() };
 
-  try {
-    logger.info(`📥 Cloning repository into ${tmpPath}...`);
-    execSync(`git clone --depth=1 --branch ${branch} ${repoUrl} ${tmpPath}`);
+  logger.info(`Cloning ${repo}#${branch} into ${tmpPath}…`);
+  await run("git", ["clone", "--depth=1", "--single-branch", "--branch", branch, "--", cloneUrl(repo), tmpPath], {
+    env: gitEnv,
+  });
 
-    if (!fs.existsSync(path.join(tmpPath, "go.mod"))) {
-      logger.error("❌ No go.mod file found. This is not a Hugo project with modules.");
-      return { status: "error", tmpPath: null, publicPath: null, hasChanges: false, changedFiles: [] };
-    }
+  // Same Hugo as production (netlify.toml), so that the bot builds what Netlify builds
+  const toolchain = await readToolchain(tmpPath);
+  const hugo = await resolveHugo(toolchain.hugo, { systemHugo });
+  const hugoMismatch = differentMinor(toolchain.hugo, hugo.version)
+    ? `deployed with Hugo ${toolchain.hugo} (netlify.toml), built by the bot with Hugo ${hugo.version}`
+    : null;
+  if (hugoMismatch) logger.warn(`${site.name} is ${hugoMismatch}`);
+  else logger.info(`Using Hugo ${hugo.version ?? "of the PATH"}${hugo.pinned ? " (netlify.toml)" : ""}`);
 
-    logger.info("🔄 Updating Hugo modules...");
-    execSync(`cd ${tmpPath} && hugo mod get -u && hugo mod tidy`, { stdio: "inherit" });
+  const goModPath = path.join(tmpPath, "go.mod");
+  if (!(await pathExists(goModPath))) throw new Error("No go.mod file: not a Hugo project using modules");
+  const goModBefore = await readFile(goModPath, "utf8");
 
-    // Check if there are changes to commit
-    const status = execSync(`cd ${tmpPath} && git status --porcelain`).toString().trim();
-    logger.info(`📊 Git status:\n${status}`);
+  // Hugo and Go only fetch modules here: they can use the git credentials
+  logger.info("Updating Hugo modules…");
+  await run(hugo.bin, ["mod", "get", "-u"], { cwd: tmpPath, env: gitEnv, stream: true });
+  await run(hugo.bin, ["mod", "tidy"], { cwd: tmpPath, env: gitEnv, stream: true });
 
-    if (!status) {
-      logger.warn(`⚠️ No changes to commit`);
-      return { status: "unchanged", tmpPath, publicPath: null, hasChanges: false, changedFiles: [] };
-    }
+  const goModAfter = await readFile(goModPath, "utf8");
+  const updatedModules = diffGoMod(goModBefore, goModAfter);
+  const version = detectHugolifyVersion(goModAfter);
+  const stack = detectHugolifyStack(goModBefore);
+  const updatedStack = detectHugolifyStack(goModAfter);
 
-    // Skip if only go.sum changed
-    const changedFiles = status.split('\n').map(line => line.trim().split(/\s+/).pop()).filter(f => f);
-
-    if (changedFiles.length === 1 && changedFiles[0] === 'go.sum') {
-      logger.warn(`⚠️ Only go.sum changed. Skipping.`);
-      return { status: "unchanged", tmpPath, publicPath: null, hasChanges: false, changedFiles: [] };
-    }
-
-    const meaningfulChanges = changedFiles.filter(file => file !== 'go.sum');
-    logger.info(`✅ Meaningful changes: ${meaningfulChanges.join(', ')}`);
-
-    // Verify Hugo module changes
-    const updatedModules = checkHugoModulesChanges(tmpPath);
-
-    if (updatedModules.length === 0) {
-      logger.info("ℹ️ No changes detected in Hugo modules.");
-      return { status: "unchanged", tmpPath, publicPath: null, hasChanges: false, changedFiles: [] };
-    }
-    updatedModules.forEach(module => {
-      logger.info(`📝 Modified files: ${module.file}`);
-      logger.info(`📝 Changes: ${module.changes}`);
-    });
-
-    // Install Node.js dependencies if necessary
-    const packageManager = site.packageManager || 'yarn';
-    if (fs.existsSync(path.join(tmpPath, "package.json"))) {
-      try {
-        await installWithRetry(tmpPath, packageManager, 3, 5000);
-      } catch (err) {
-        logger.warn(`⚠️ Failed to install dependencies after retries, continuing with build...`);
-        logger.info(`💡 Dependencies may be cached or not critical for this build`);
-      }
-    }
-
-    // Build the site
-    logger.info("🏗️ Building static site...");
-    execSync(`cd ${tmpPath} && hugo --gc --minify`, { stdio: "inherit" });
-    if (!fs.existsSync(publicPath)) {
-      throw new Error("Build failed: public directory not created.");
-    }
-
-    logger.success(`✅ Site built successfully in ${publicPath}`);
-    return {
-      status: "updated",
-      tmpPath,
-      publicPath,
-      hasChanges: true,
-      updatedModules
-    };
-  } catch (err) {
-    logger.error(`❌ Failed to update modules: ${err.message}`);
-    return { status: "error", tmpPath: null, publicPath: null, hasChanges: false, changedFiles: [] };
+  if (updatedModules.length === 0) {
+    logger.info("No module version changed.");
+    return { hasChanges: false, updatedModules, version, toolchain, stack, updatedStack };
   }
+  for (const { path: modulePath, before, after } of updatedModules) {
+    logger.info(`${modulePath}: ${before ?? "∅"} → ${after ?? "∅"}`);
+  }
+
+  if (await pathExists(path.join(tmpPath, "package.json"))) {
+    try {
+      await installDependencies(site, tmpPath);
+    } catch (err) {
+      logger.warn(`Dependencies not installed (${err.message}), trying to build anyway…`);
+    }
+  }
+
+  // The build runs PostCSS & co. (third-party code): no secrets either
+  logger.info("Building the site…");
+  try {
+    await run(hugo.bin, ["--gc", "--minify"], { cwd: tmpPath, env: safeEnv(), stream: true });
+  } catch (err) {
+    // The report of the failed run still shows the versions, and the likely cause
+    throw Object.assign(new Error(hugoMismatch ? `${err.message} (site ${hugoMismatch})` : err.message), {
+      report: { version, toolchain, stack },
+    });
+  }
+
+  const publicPath = path.join(tmpPath, "public");
+  if (!(await pathExists(publicPath))) throw new Error("Build failed: no public/ folder");
+
+  logger.success(`Site built in ${publicPath}`);
+  return { hasChanges: true, updatedModules, version, toolchain, stack, updatedStack, publicPath };
 }

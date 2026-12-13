@@ -1,129 +1,85 @@
 // utils/websites.js
-import fs from "fs";
-import path from "path";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
 import YAML from "yaml";
+import { DATAS_DIR } from "../config.js";
 import { logger } from "./logger.js";
+import { normalizeSite } from "./validateSite.js";
 
-const DATAS_DIR = "./datas";
+const isYamlFile = (file) => /\.ya?ml$/i.test(file);
 
 /**
- * Load sites from a specific directory
- * @param {string} dir - Directory path to load from
- * @returns {Array} Array of site configurations
+ * Lists the groups: sub-folders of datas/ (e.g. subscribers, uncinqify, others)
+ * @returns {Promise<string[]>}
  */
-function loadSitesFromDir(dir) {
-  if (!fs.existsSync(dir)) {
-    logger.warn(`Directory not found: ${dir}`);
-    return [];
+export async function listGroups() {
+  try {
+    const entries = await readdir(DATAS_DIR, { withFileTypes: true });
+    return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+  } catch (err) {
+    if (err.code === "ENOENT") throw new Error(`Folder "${DATAS_DIR}/" not found in ${process.cwd()}`);
+    throw err;
   }
+}
 
-  const files = fs.readdirSync(dir).filter(f => f.endsWith(".yaml") || f.endsWith(".yml"));
+/**
+ * Loads and validates the sites of a group. Invalid configs are skipped and reported.
+ * @param {string} group
+ * @param {Array<{ file: string, group: string, error: string }>} errors - Receives invalid configs
+ * @returns {Promise<Object[]>}
+ */
+async function loadGroup(group, errors) {
+  const dir = path.join(DATAS_DIR, group);
+  const files = (await readdir(dir)).filter(isYamlFile).sort();
+  const sites = [];
 
-  return files.map(file => {
+  for (const file of files) {
     const filePath = path.join(dir, file);
     try {
-      const content = fs.readFileSync(filePath, "utf8");
-      const site = YAML.parse(content);
-      logger.info(`✅ Loaded: ${site.name} from ${dir}/${file}`);
-      return site;
+      const raw = YAML.parse(await readFile(filePath, "utf8"));
+      sites.push(normalizeSite(raw, { group, file: filePath }));
     } catch (err) {
-      logger.error(`❌ Failed to load ${file}: ${err.message}`);
-      return null;
-    }
-  }).filter(Boolean);
-}
-
-/**
- * Load all sites (default behavior)
- * @returns {Array} Array of all site configurations
- */
-function loadAllSites() {
-  logger.info(`🔍 Loading all sites from ${DATAS_DIR}...`);
-
-  if (!fs.existsSync(DATAS_DIR)) {
-    logger.error(`Data directory not found: ${DATAS_DIR}`);
-    return [];
-  }
-
-  const dirs = fs.readdirSync(DATAS_DIR).filter(f => {
-    const fullPath = path.join(DATAS_DIR, f);
-    return fs.statSync(fullPath).isDirectory();
-  });
-
-  let allSites = [];
-  dirs.forEach(dir => {
-    const sites = loadSitesFromDir(path.join(DATAS_DIR, dir));
-    allSites = [...allSites, ...sites];
-  });
-
-  logger.success(`📦 Found ${allSites.length} site(s)`);
-  return allSites;
-}
-
-/**
- * Load sites from a specific folder
- * @param {string} folderName - Folder name (e.g., 'subscribers')
- * @returns {Array} Array of site configurations
- */
-function loadSitesFromFolder(folderName) {
-  logger.info(`🔍 Loading sites from folder: ${folderName}...`);
-  const folderPath = path.join(DATAS_DIR, folderName);
-  return loadSitesFromDir(folderPath);
-}
-
-/**
- * Load a specific site by name (searches all folders)
- * @param {string} siteName - Site name (e.g., 'miriamlasserre')
- * @returns {Object|null} Site configuration or null
- */
-function loadSiteByName(siteName) {
-  logger.info(`🔍 Searching for site: ${siteName}...`);
-
-  if (!fs.existsSync(DATAS_DIR)) {
-    logger.error(`Data directory not found: ${DATAS_DIR}`);
-    return null;
-  }
-
-  const dirs = fs.readdirSync(DATAS_DIR).filter(f => {
-    const fullPath = path.join(DATAS_DIR, f);
-    return fs.statSync(fullPath).isDirectory();
-  });
-
-  for (const dir of dirs) {
-    const sites = loadSitesFromDir(path.join(DATAS_DIR, dir));
-    const found = sites.find(s => s.name === siteName);
-    if (found) {
-      logger.success(`✅ Found site: ${siteName} in folder: ${dir}`);
-      return found;
+      logger.error(`Invalid site config ${filePath}: ${err.message}`);
+      errors.push({ file: filePath, group, error: err.message });
     }
   }
 
-  logger.error(`❌ Site not found: ${siteName}`);
-  return null;
+  return sites;
 }
 
 /**
- * Main function to load sites based on arguments
- * @param {string|null} arg - Command argument (null = all, 'folder' = by folder, 'site' = by name)
- * @returns {Array} Array of site configurations
+ * Loads the sites to process:
+ *  - no target → every site of every group
+ *  - a group name (datas/<group>/) → the sites of this group
+ *  - a site name → this site only
+ * @param {string|null} [target]
+ * @returns {Promise<{
+ *   sites: Object[],
+ *   errors: Array<{ file: string, group: string, error: string }>,
+ *   scope: "all"|"group"|"site"
+ * }>}
  */
-export function loadSites(arg = null) {
-  if (!arg) {
-    // yarn start → load all sites
-    return loadAllSites();
+export async function loadSites(target = null) {
+  const groups = await listGroups();
+  const isGroup = Boolean(target) && groups.includes(target);
+  const errors = [];
+  const sites = [];
+
+  for (const group of isGroup ? [target] : groups) {
+    sites.push(...(await loadGroup(group, errors)));
   }
 
-  // Check if it's a folder or a site name
-  const folderPath = path.join(DATAS_DIR, arg);
-  const isFolder = fs.existsSync(folderPath) && fs.statSync(folderPath).isDirectory();
+  const names = sites.map((site) => site.name);
+  const duplicates = names.filter((name, index) => names.indexOf(name) !== index);
+  if (duplicates.length) logger.warn(`Duplicated site names: ${[...new Set(duplicates)].join(", ")}`);
 
-  if (isFolder) {
-    // yarn start [folder] → load sites from folder
-    const sites = loadSitesFromFolder(arg);
-    return sites.length > 0 ? sites : [];
+  if (!target || isGroup) {
+    logger.info(`Loaded ${sites.length} site(s) from ${isGroup ? `${DATAS_DIR}/${target}` : DATAS_DIR}`);
+    return { sites, errors, scope: isGroup ? "group" : "all" };
   }
 
-  // yarn start [site] → load specific site
-  const site = loadSiteByName(arg);
-  return site ? [site] : [];
+  // Site name: only its own config errors matter
+  const site = sites.find((candidate) => candidate.name === target);
+  const ownErrors = errors.filter((error) => path.parse(error.file).name === target);
+  return { sites: site ? [site] : [], errors: ownErrors, scope: "site" };
 }

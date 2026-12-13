@@ -1,40 +1,51 @@
 // steps/commitMaintenance.js
-import { execSync } from "child_process";
+import { setTimeout as sleep } from "node:timers/promises";
+import { run } from "../utils/exec.js";
+import { pathExists } from "../utils/file.js";
+import { currentBranch, gitIdentityEnv } from "../utils/git.js";
 import { logger } from "../utils/logger.js";
+import { contentDir, screenshotDir } from "../utils/paths.js";
 
 /**
- * Commit and push screenshots and content to the maintenance repo
- * @param {string} siteName - Site name (e.g., "miriamlasserre")
- * @param {string} date - Date in YYYY-MM-DD format
+ * Commits and pushes the screenshots and the report of a site to the
+ * maintenance repository (the working directory). Only these paths are
+ * committed, whatever else is in the working tree.
+ * @param {Object} site - Normalized site config
+ * @param {string} date - YYYY-MM-DD
+ * @param {{ attempts?: number }} [options]
+ * @returns {Promise<boolean>} True when something was pushed
  */
-export async function commitMaintenance(siteName, date) {
-  const repoDir = process.cwd(); // Root path of the maintenance repo
+export async function commitMaintenance(site, date, { attempts = 3 } = {}) {
+  const candidates = [screenshotDir(site.name, date), contentDir(site.name)];
+  const paths = [];
+  for (const candidate of candidates) if (await pathExists(candidate)) paths.push(candidate);
+  if (paths.length === 0) return false;
 
-  try {
-    logger.info(`📁 Committing screenshots and content for ${siteName} (${date})...`);
+  await run("git", ["add", "--all", "--", ...paths]);
+  const staged = await run("git", ["diff", "--cached", "--name-only", "--", ...paths]);
+  if (!staged) {
+    logger.info(`Nothing to commit for ${site.name}.`);
+    return false;
+  }
 
-    // Add screenshots and content to git
-    execSync(`cd ${repoDir} && git add -A`);
+  await run(
+    "git",
+    ["commit", "--no-verify", "--message", `chore: maintenance report for ${site.name} (${date})`, "--", ...paths],
+    { env: { ...process.env, ...gitIdentityEnv() } }
+  );
 
-    // Check if there are changes
-    const hasChanges = execSync(`cd ${repoDir} && git status --porcelain`).toString().trim();
-    if (!hasChanges) {
-      logger.info(`No changes to commit for ${siteName}. Skipping.`);
-      return;
+  const branch = await currentBranch();
+  for (let attempt = 1; ; attempt++) {
+    try {
+      // Other runs (groups scheduled the same day) may have pushed in the meantime
+      await run("git", ["pull", "--rebase", "--autostash", "origin", branch]);
+      await run("git", ["push", "origin", `HEAD:${branch}`]);
+      logger.success(`Screenshots and report pushed to ${branch}`);
+      return true;
+    } catch (err) {
+      if (attempt >= attempts) throw err;
+      logger.warn(`Push failed (${err.message.split("\n")[0]}), retrying…`);
+      await sleep(attempt * 3_000);
     }
-
-    // Commit with a clear message
-    execSync(`cd ${repoDir} && git commit -m "chore: add screenshots and content for ${siteName} (${date})"`);
-
-    // Pull and rebase to main branch
-    execSync(`cd ${repoDir} && git pull --rebase origin main`);
-
-    // Push to main branch
-    execSync(`cd ${repoDir} && git push origin main`);
-
-    logger.success(`✅ Screenshots and content committed and pushed for ${siteName} (${date})`);
-  } catch (err) {
-    logger.error(`❌ Failed to commit screenshots and content: ${err.message}`);
-    throw err;
   }
 }

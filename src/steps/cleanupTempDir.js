@@ -1,30 +1,30 @@
 // steps/cleanupTempDir.js
+import { rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { logger } from "../utils/logger.js";
-import fs from 'fs';
 
 /**
- * Cleans up a temporary directory
- * @param {string} tmpPath - Path to the directory to delete
- * @param {string} [siteName] - Site name (for logs)
- * @returns {Promise<boolean>} - True if deletion succeeded
+ * Deletes a temporary folder. Never throws: cleaning must not hide the real outcome.
+ * @param {string|null} tmpPath
+ * @returns {Promise<boolean>} True if the folder is gone
  */
-export async function cleanupTempDir(tmpPath, siteName = '') {
-  if (!tmpPath) {
-    logger.warn('⚠️ No temp path provided for cleanup');
+export async function cleanupTempDir(tmpPath) {
+  if (!tmpPath) return false;
+
+  // Safety net: only ever delete inside the OS temp folder
+  const target = path.resolve(tmpPath);
+  if (!target.startsWith(`${path.resolve(os.tmpdir())}${path.sep}`)) {
+    logger.error(`Refusing to delete ${tmpPath}: outside of ${os.tmpdir()}`);
     return false;
   }
 
   try {
-    if (fs.existsSync(tmpPath)) {
-      // Recursively delete the directory and its contents
-      fs.rmSync(tmpPath, { recursive: true, force: true });
-      logger.info(`🧹 Cleaned up temp directory for ${siteName || 'site'}: ${tmpPath}`);
-      return true;
-    }
-    logger.info(`ℹ️ Temp directory not found (already cleaned): ${tmpPath}`);
+    await rm(target, { recursive: true, force: true });
+    logger.info(`Temp folder removed: ${target}`);
     return true;
   } catch (err) {
-    logger.error(`❌ Failed to clean up temp directory ${tmpPath}: ${err.message}`);
+    logger.warn(`Failed to remove temp folder ${target}: ${err.message}`);
     return false;
   }
 }

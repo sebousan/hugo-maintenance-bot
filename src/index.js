@@ -1,97 +1,64 @@
 // index.js
-import { cleanupTempDir } from "./steps/cleanupTempDir.js";
-import { commitMaintenance } from "./steps/commitMaintenance.js";
-import { compareScreenshots } from "./steps/compareScreenshots.js";
-import { createBranch } from "./steps/createBranch.js";
-import { createContent } from "./steps/createContent.js";
-import { createScreenshots } from "./steps/createScreenshots.js";
-import { createPullRequest } from "./steps/createPullRequest.js";
-import { updateModules } from "./steps/updateModules.js";
-import { loadSites } from "./utils/websites.js";
+import { processSite } from "./processSite.js";
+import { recordTrace } from "./steps/recordTrace.js";
 import { logger } from "./utils/logger.js";
 import { notify } from "./utils/notifiers/index.js";
-import dotenv from "dotenv";
-dotenv.config();
+import { writeSummary } from "./utils/summary.js";
+import { loadSites } from "./utils/websites.js";
 
 /**
- * Main function to process Hugo maintenance for sites
- * @param {string|null} arg - Command argument (null = all, 'folder' = by folder, 'site' = by name)
- * @returns {Promise<void>}
+ * Runs the Hugo modules maintenance
+ * @param {Object|string|null} [options] - Options, or the target alone (legacy signature)
+ * @param {string|null} [options.target] - null = every site, a group (datas/<group>/) or a site name
+ * @param {boolean} [options.dryRun] - No push, pull request, merge, maintenance commit or notification
+ * @param {boolean} [options.systemHugo] - Build with the hugo of the PATH, not the version pinned for each site
+ * @returns {Promise<Array<Object>>} One result per site; status is OK, Fail, Unchanged or Error
  */
-export async function main(arg) {
-  const sites = loadSites(arg);
-  const date = new Date().toISOString().split("T")[0];
+export async function main(options = {}) {
+  const { target = null, dryRun = false, systemHugo = false } =
+    typeof options === "string" || options === null ? { target: options } : options;
 
-  if (sites.length === 0) {
-    logger.error(`❌ No sites found. Usage:`);
-    process.exit(1);
+  const { sites, errors, scope } = await loadSites(target);
+  if (sites.length === 0 && errors.length === 0) throw new Error(`No site found for "${target ?? "all"}"`);
+
+  // `autoUpdate: false` keeps a site out of automatic runs (all sites, a group);
+  // naming the site explicitly still processes it
+  const skipped = scope === "site" ? [] : sites.filter((site) => !site.autoUpdate);
+  const toProcess = sites.filter((site) => !skipped.includes(site));
+
+  const date = new Date().toISOString().slice(0, 10);
+  logger.info(`Processing ${toProcess.length} site(s) on ${date}${dryRun ? " (dry run)" : ""}…`);
+  if (skipped.length > 0) {
+    logger.info(`Skipped (autoUpdate: false): ${skipped.map((site) => site.name).join(", ")}`);
   }
 
-  logger.info(`📦 Processing ${sites.length} site(s)...`);
+  const results = [
+    // Invalid configs are reported as errors, without stopping the others
+    ...errors.map(({ file, group, error }) => ({
+      site: { name: file, title: file, group },
+      status: "Error",
+      error: `Invalid config: ${error}`,
+    })),
+    ...skipped.map((site) => ({ site, status: "Skipped", version: site.version })),
+  ];
 
-  for (const site of sites) {
-    logger.info(`Processing site: ${site.name} (${date})`);
+  for (const site of toProcess) {
+    logger.group(`${site.title} (${site.group})`);
     try {
-      // 1. Update modules
-      logger.info("🔄 Updating Hugo modules...");
-      const { status: statusUpdate, tmpPath, publicPath, hasChanges, updatedModules } = await updateModules(site, date);
-
-      // Stop if error or no module changes
-      if (statusUpdate === "error") {
-        logger.error(`❌ Failed to process ${site.name}. Skipping.`);
-        continue;
-      }
-      if (statusUpdate === "build_error") {
-        logger.error(`❌ Build failed for ${site.name}. Skipping.`);
-        continue;
-      }
-      if (!hasChanges) {
-        logger.info(`⏭️ No changes for ${site.name}. Skipping screenshots.`);
-        logger.info("🔍 Delete temp directory...");
-        await cleanupTempDir(tmpPath, site.name);
-        continue;
-      }
-
-      // 2. Screenshots (before)
-      logger.info("📸 Capturing 'online' screenshots...");
-      await createScreenshots(site, "before", date);
-
-      // 3. Screenshots (after)
-      logger.info("📸 Capturing 'local' screenshots...");
-      await createScreenshots(site, "after", date, publicPath);
-
-      // 4. Compare screenshots
-      logger.info("🔍 Comparing screenshots...");
-      const { status, diffPages } = await compareScreenshots(site, date);
-
-      // 5. Create branch
-      logger.info("🏹 Creating branch...");
-      const { status: statusBranch, branchName } = await createBranch(site, tmpPath, date);
-      if (statusBranch === "error") {
-        await cleanupTempDir(tmpPath, site.name);
-        continue;
-      }
-
-      // 6. Create pull request
-      logger.info("🔗 Creating pull request...");
-      const prUrl = await createPullRequest(site, date, status, diffPages, updatedModules, branchName);
-
-      // 7. Create content
-      logger.info("📝 Creating content...");
-      await createContent(site, date, status, diffPages, updatedModules, prUrl);
-
-      // 8. Commit screenshots and content
-      await commitMaintenance(site.name, date);
-
-      // 9. Clean
-      logger.info("🔍 Delete temp directory...");
-      await cleanupTempDir(tmpPath, site.name);
-
-      // 10. Notify
-      await notify({ siteName: site.name, date, status, prUrl, siteUrl: site.website.url, diffPages, updatedModules });
-
+      results.push(await processSite(site, { date, dryRun, systemHugo }));
     } catch (err) {
-      logger.error(`❌ Failed to process site ${site.name}: ${err.message}`);
+      logger.error(`${site.name}: ${err.message}`);
+      // Versions found before the failure (see updateModules), for the report
+      const { version = null, toolchain, stack } = err.report ?? {};
+      const result = { site, status: "Error", version, error: err.message };
+      results.push(result);
+      await recordTrace({ ...result, toolchain, stack }, { date, dryRun });
+      if (!dryRun) await notify(result);
+    } finally {
+      logger.groupEnd();
     }
   }
+
+  await writeSummary(results, date);
+  return results;
 }

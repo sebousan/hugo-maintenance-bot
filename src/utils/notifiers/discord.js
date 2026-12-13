@@ -1,4 +1,5 @@
 // utils/notifiers/discord.js
+import { postJson } from "./http.js";
 import { buildNotificationPayload } from "./message.js";
 
 /**
@@ -11,22 +12,16 @@ export async function notifyDiscord(params) {
   if (!webhookUrl) return;
 
   const { title, isFail, fields } = buildNotificationPayload(params);
-  const color = isFail ? 0xe74c3c : 0x2ecc71; // red / green
 
-  // Map common fields to Discord embed format
-  const embedFields = fields.map(f => ({ name: f.name, value: f.value, inline: false }));
-
-  await fetch(webhookUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      embeds: [{
+  await postJson(webhookUrl, {
+    embeds: [
+      {
         title,
-        color,
-        fields: embedFields,
+        color: isFail ? 0xe74c3c : 0x2ecc71, // red / green
+        fields: fields.map((field) => ({ ...field, inline: false })),
         footer: { text: "hugo-maintenance-bot" },
-        timestamp: new Date().toISOString()
-      }]
-    })
+        timestamp: new Date().toISOString(),
+      },
+    ],
   });
 }

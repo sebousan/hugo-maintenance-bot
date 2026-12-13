@@ -1,76 +1,103 @@
 // utils/staticServer.js
-import { createServer } from 'http';
-import fs from 'fs';
-import path from 'path';
-import { logger } from '../utils/logger.js';
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { createServer } from "node:http";
+import path from "node:path";
+import { logger } from "./logger.js";
+
+const CONTENT_TYPES = {
+  ".avif": "image/avif",
+  ".css": "text/css; charset=utf-8",
+  ".gif": "image/gif",
+  ".html": "text/html; charset=utf-8",
+  ".ico": "image/x-icon",
+  ".jpeg": "image/jpeg",
+  ".jpg": "image/jpeg",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".mp4": "video/mp4",
+  ".pdf": "application/pdf",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".ttf": "font/ttf",
+  ".txt": "text/plain; charset=utf-8",
+  ".webm": "video/webm",
+  ".webmanifest": "application/manifest+json",
+  ".webp": "image/webp",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".xml": "application/xml; charset=utf-8",
+};
+
+const fileInfo = (filePath) => stat(filePath).catch(() => null);
 
 /**
- * Creates a static HTTP server for serving files
- * @param {string} basePath - Base directory path to serve files from
- * @returns {Object} Object with start and stop methods for server control
+ * Resolves a request URL to a file inside root, or null if it escapes it
+ * @param {string} root - Absolute root folder
+ * @param {string} url - Request URL
+ * @returns {string|null}
  */
-export function createStaticServer(basePath) {
-  const contentTypeMap = {
-    html: 'text/html',
-    css: 'text/css',
-    js: 'application/javascript',
-    png: 'image/png',
-    jpg: 'image/jpeg',
-    jpeg: 'image/jpeg',
-    gif: 'image/gif',
-    svg: 'image/svg+xml',
-    woff: 'font/woff',
-    woff2: 'font/woff2',
-    ttf: 'font/ttf'
-  };
+export function resolveRequestPath(root, url) {
+  const { pathname } = new URL(url, "http://localhost");
+  const filePath = path.resolve(root, `.${decodeURIComponent(pathname)}`);
+  const relative = path.relative(root, filePath);
+  const escapes = relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
+  return escapes ? null : filePath;
+}
 
-  const server = createServer((req, res) => {
-    let filePath = path.join(basePath, req.url === '/' ? 'index.html' : req.url);
-    if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
-      filePath = path.join(filePath, 'index.html');
-    }
+/**
+ * Serves a built Hugo site (public/) on 127.0.0.1, on a free port
+ * @param {string} publicPath
+ * @returns {Promise<{ url: string, close: () => Promise<void> }>}
+ */
+export async function startStaticServer(publicPath) {
+  const root = path.resolve(publicPath);
 
-    // Prevent path traversal outside basePath
-    if (!path.resolve(filePath).startsWith(path.resolve(basePath))) {
-      res.writeHead(403);
-      res.end('Forbidden');
-      return;
-    }
+  const server = createServer(async (req, res) => {
+    try {
+      let filePath = resolveRequestPath(root, req.url);
+      if (!filePath) return res.writeHead(403).end("Forbidden");
 
-    if (fs.existsSync(filePath)) {
-      const ext = path.extname(filePath).substring(1);
-      const contentType = contentTypeMap[ext] || 'text/plain';
-      fs.readFile(filePath, (err, data) => {
-        if (err) {
-          res.writeHead(500);
-          res.end('Error loading file');
-          return;
-        }
-        res.writeHead(200, { 'Content-Type': contentType });
-        res.end(data);
+      let info = await fileInfo(filePath);
+      if (info?.isDirectory()) {
+        filePath = path.join(filePath, "index.html");
+        info = await fileInfo(filePath);
+      }
+
+      let status = 200;
+      if (!info?.isFile()) {
+        // Hugo's 404 page, so that a missing page looks like it would online
+        status = 404;
+        filePath = path.join(root, "404.html");
+        info = await fileInfo(filePath);
+        if (!info?.isFile()) return res.writeHead(404).end("Not found");
+      }
+
+      res.writeHead(status, {
+        "Content-Type": CONTENT_TYPES[path.extname(filePath).toLowerCase()] ?? "application/octet-stream",
+        "Content-Length": info.size,
       });
-    } else {
-      res.writeHead(404);
-      res.end('Not found');
+      createReadStream(filePath).on("error", () => res.destroy()).pipe(res);
+    } catch {
+      res.writeHead(400).end("Bad request");
     }
   });
 
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve); // port 0: the OS picks a free port
+  });
+
+  const url = `http://127.0.0.1:${server.address().port}`;
+  logger.info(`Serving ${publicPath} at ${url}`);
+
   return {
-    start: (port) => {
-      return new Promise((resolve) => {
-        server.listen(port, '127.0.0.1', () => {
-          logger.info(`🌐 Serving static files at http://localhost:${port}`);
-          resolve(server);
-        });
-      });
-    },
-    stop: (serverInstance) => {
-      return new Promise((resolve) => {
-        serverInstance.close(() => {
-          logger.info('🛑 Server stopped');
-          resolve();
-        });
-      });
-    }
+    url,
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
   };
 }

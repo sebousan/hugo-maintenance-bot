@@ -1,178 +1,195 @@
 // utils/markdownGenerator.js
+import { screenshotUrl } from "./paths.js";
+
+/** GitHub refuses pull request bodies over 65,536 characters */
+const MAX_PR_BODY_LENGTH = 60_000;
+
+const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/**
+ * Formats a YYYY-MM-DD date (read as UTC, so the day never shifts)
+ * @param {string|Date} date
+ * @param {string} [locale]
+ * @param {Intl.DateTimeFormatOptions} [options]
+ * @returns {string}
+ */
+export function formatDate(date, locale = "en-US", options = {}) {
+  return new Date(date).toLocaleDateString(locale, { timeZone: "UTC", ...options });
+}
+
+/**
+ * Describes why a page/device comparison failed
+ * @param {Object} result - Comparison result of one page on one device
+ * @returns {string}
+ */
+function describeProblem(result) {
+  switch (result.reason) {
+    case "missing":
+      return "screenshot missing (capture failed)";
+    case "error":
+      return `comparison failed (${result.error})`;
+    case "size":
+      return `${result.diffPercent}% different (page size changed)`;
+    default:
+      return `${result.diffPercent}% different`;
+  }
+}
 
 /**
  * Generates the date section
- * @param {string|Date} date - Date to format
- * @param {string} locale - Locale for formatting
- * @returns {string} Formatted Markdown section
+ * @param {string} date
+ * @param {string} [locale]
+ * @returns {string}
  */
-export function generateDateSection(date, locale = 'en-US') {
-  const dateObj = new Date(date);
-  const dateFormatted = dateObj.toLocaleDateString(locale, {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric'
-  });
-  return `## Date\n${dateFormatted}\n`;
+export function generateDateSection(date, locale = "en-US") {
+  const formatted = formatDate(date, locale, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  return `## Date\n\n${formatted}\n`;
 }
 
 /**
- * Generates the status section
- * @param {string} status - Status
- * @param {Array<string>} diffPages - Problematic pages
- * @returns {string} Formatted Markdown section
+ * Generates the status section, with the problematic pages when the comparison failed
+ * @param {Object} params
+ * @param {Object} params.site
+ * @param {string} params.date
+ * @param {Object} params.comparison - Result of compareScreenshots
+ * @param {string|null} [params.version] - Hugolify major version
+ * @param {boolean} [params.includeImages] - Embed the diff images
+ * @returns {string}
  */
-export function generateStatusSection(status, diffPages = [], date, siteName) {
-  let section = "## Status\n";
-  if (status === "Fail") {
-    section += "❌ Failed\n";
-    if (diffPages.length > 0) {
-      section += "## Problematic pages\n";
-      diffPages.forEach((page) => {
-        let pageFileName = page.replace(/\//g, "") || "home";
-        let diffPath = getScreenshotPath("compare", pageFileName, "mobile", date, siteName);
-        section += `- ${page}\n\n`;
-        section += `![Diff](${diffPath})\n`;
-      });
+export function generateStatusSection({ site, date, comparison, version = null, includeImages = true }) {
+  const lines = ["## Status", "", comparison.status === "Fail" ? "❌ Failed" : "✅ Success"];
+  if (version) lines.push("", `Hugolify: **${version}**`);
+
+  if (comparison.status === "Fail" && comparison.diffPages.length > 0) {
+    lines.push("", "## Problematic pages");
+
+    for (const pagePath of comparison.diffPages) {
+      lines.push("", `### ${pagePath}`, "");
+      const problems = Object.entries(comparison.details[pagePath] ?? {}).filter(([, result]) => result.hasProblem);
+
+      for (const [device, result] of problems) {
+        lines.push(`- ${capitalize(device)}: ${describeProblem(result)}`);
+      }
+      if (includeImages) {
+        for (const [device, result] of problems) {
+          if (!result.hasDiffImage) continue;
+          const url = screenshotUrl(site.name, date, "compare", pagePath, device);
+          lines.push("", `![Diff ${device}](${url} "Diff - ${device}")`);
+        }
+      }
     }
-  } else {
-    section += "✅ Success\n";
   }
-  return section;
+
+  return `${lines.join("\n")}\n`;
 }
 
 /**
- * Generates the updated modules section
- * @param {Array} updatedModules - Modules with their diffs
- * @returns {string} Formatted Markdown section
+ * Generates the updated modules section: one row per module, version before and after
+ * @param {Array<{ path: string, before: string|null, after: string|null }>} [updatedModules]
+ * @returns {string}
  */
 export function generateModulesSection(updatedModules = []) {
-  let section = "## Updated modules\n";
-  if (updatedModules.length > 0) {
-    updatedModules.forEach(module => {
-      section += `### ${module.file}\n\n`;
-      section += "```diff\n" + module.changes.join('\n') + "\n```\n\n";
-    });
+  if (updatedModules.length === 0) return "## Updated modules\n\nNo modules updated.\n";
+
+  const rows = updatedModules.map(({ path, before, after }) => `| \`${path}\` | ${before ?? "—"} | ${after ?? "—"} |`);
+  return ["## Updated modules", "", "| Module | Before | After |", "| --- | --- | --- |", ...rows, ""].join("\n");
+}
+
+/**
+ * Generates the pull request section
+ * @param {string|null} prUrl
+ * @param {boolean} [merged]
+ * @returns {string}
+ */
+export function generatePrSection(prUrl, merged = false) {
+  if (!prUrl) return "";
+  return `## Pull request\n\n${prUrl}${merged ? " (merged)" : " (open)"}\n`;
+}
+
+/**
+ * Generates the before/after screenshots of every page, grouped by page then device
+ * @param {Object} site
+ * @param {string} date
+ * @returns {string}
+ */
+export function generateScreenshotsSection(site, date) {
+  const sections = [];
+
+  for (const pagePath of site.website.pages) {
+    const lines = [`## Page ${pagePath}`];
+    for (const device of site.screenshots) {
+      const before = screenshotUrl(site.name, date, "before", pagePath, device);
+      const after = screenshotUrl(site.name, date, "after", pagePath, device);
+      lines.push(
+        "",
+        `### ${capitalize(device)}`,
+        "",
+        "| Before | After |",
+        "|--------|-------|",
+        `| ![Before](${before} "Before - ${device}") | ![After](${after} "After - ${device}") |`
+      );
+    }
+    sections.push(`${lines.join("\n")}\n`);
+  }
+
+  return sections.join("\n");
+}
+
+/**
+ * Generates the short report of a run without module update, or that failed:
+ * every run leaves a trace on the maintenance website
+ * @param {Object} params
+ * @param {Object} params.site - Normalized site config
+ * @param {string} params.date - YYYY-MM-DD
+ * @param {"Unchanged"|"Error"} params.status
+ * @param {string|null} [params.version] - Hugolify major version
+ * @param {string} [params.error] - Error message (already redacted)
+ * @returns {string}
+ */
+export function generateTraceReport({ site, date, status, version = null, error }) {
+  const lines = ["## Status", ""];
+  if (status === "Error") {
+    lines.push("💥 Error", "", "```text", error ?? "Unknown error", "```");
   } else {
-    section += "No modules updated.\n";
+    lines.push("⏭️ No module update: the site is up to date");
   }
-  return section;
+  if (version) lines.push("", `Hugolify: **${version}**`);
+
+  return [generateDateSection(date, site.locale), `${lines.join("\n")}\n`].join("\n");
 }
 
 /**
- * Generates the Pull Request section
- * @param {string} prUrl - PR URL or false
- * @returns {string} Formatted Markdown section
+ * Generates the full report (Markdown content and pull request body)
+ * @param {Object} params
+ * @param {Object} params.site - Normalized site config
+ * @param {string} params.date - YYYY-MM-DD
+ * @param {Object} params.comparison - Result of compareScreenshots
+ * @param {Array} [params.updatedModules]
+ * @param {string|null} [params.version] - Hugolify major version
+ * @param {string|null} [params.prUrl]
+ * @param {boolean} [params.merged]
+ * @param {boolean} [params.includeScreenshots] - false for pull requests: images live on the maintenance site
+ * @returns {string}
  */
-export function generatePrSection(prUrl) {
-  let section = "";
-
-  if (prUrl) {
-    section += "## Pull request\n";
-    section += `${prUrl}\n`;
-  }
-
-  return section;
-}
-
-/**
- * Generates a section for a specific page with its screenshots
- * @param {string} page - Page path
- * @param {string} date - Date
- * @param {string} siteName - Site name
- * @returns {string} Markdown section
- */
-export function generatePageScreenshotsSection(page, date, siteName) {
-  const pageFileName = page.replace(/\//g, "") || "home";
-  const resolutions = ["mobile", "tablet", "laptop"];
-  let section = `\n## Page ${page || "/"}\n`;
-
-  for (const device of resolutions) {
-    section += generateScreenshotRow(pageFileName, device, date, siteName);
-  }
-
-  return section;
-}
-
-/**
- * Generates a table row for a resolution
- * @param {string} pageFileName - Page file name
- * @param {string} device - Resolution
- * @param {string} date - Date
- * @param {string} siteName - Site name
- * @returns {string} Markdown table row
- */
-export function generateScreenshotRow(pageFileName, device, date, siteName) {
-  const beforePath = getScreenshotPath("before", pageFileName, device, date, siteName);
-  const afterPath = getScreenshotPath("after", pageFileName, device, date, siteName);
-
-  return `
-### ${device.charAt(0).toUpperCase() + device.slice(1)}
-
-| Before | After |
-|--------|-------|
-| ![Before](${beforePath} "Before - ${device}") | ![After](${afterPath} "After - ${device}") |
-`;
-}
-
-/**
- * Generates the path for a screenshot image
- * @param {string} type - Screenshot type
- * @param {string} pageFileName - File name
- * @param {string} device - Resolution
- * @param {string} date - Date
- * @param {string} siteName - Site name
- * @returns {string} Full path
- */
-export function getScreenshotPath(type, pageFileName, device, date, siteName) {
-  return `/images/screenshots/${siteName}/${date}/${type}/${pageFileName}_${device}.png`;
-}
-
-/**
- * Generates the screenshots section for all pages
- * @param {Array<string>} pages - Pages
- * @param {string} date - Date
- * @param {string} siteName - Site name
- * @returns {string} Markdown section
- */
-export function generateScreenshotsSection(pages, date, siteName) {
-  let section = "";
-  for (const page of pages) {
-    section += generatePageScreenshotsSection(page, date, siteName);
-  }
-  return section;
-}
-
-
-/**
- * Generates the full report
- * @param {Object} params - Parameters
- * @param {string} [params.locale] - Locale for date formatting (e.g. 'fr-FR')
- * @returns {string} Full Markdown content
- */
-
 export function generateFullReport({
+  site,
   date,
-  status,
-  diffPages = [],
+  comparison,
   updatedModules = [],
-  prUrl,
-  pages = [],
-  siteName,
-  locale = 'en-US'
+  version = null,
+  prUrl = null,
+  merged = false,
+  includeScreenshots = true,
 }) {
+  const report = [
+    generateDateSection(date, site.locale),
+    generateStatusSection({ site, date, comparison, version, includeImages: includeScreenshots }),
+    generateModulesSection(updatedModules),
+    generatePrSection(prUrl, merged),
+    includeScreenshots ? generateScreenshotsSection(site, date) : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 
-  let content = `
-${generateDateSection(date, locale)}
-${generateStatusSection(status, diffPages, date, siteName)}
-${generateModulesSection(updatedModules)}
-`;
-
-  if (prUrl) {
-    content += generatePrSection(prUrl);
-    content += generateScreenshotsSection(pages, date, siteName);
-  }
-
-  return content;
+  return report.length > MAX_PR_BODY_LENGTH ? `${report.slice(0, MAX_PR_BODY_LENGTH)}\n\n…(truncated)\n` : report;
 }

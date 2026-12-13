@@ -1,61 +1,65 @@
 // steps/createContent.js
-import { writeFile } from "../utils/file.js";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { frontMatter, pathExists, writeFile } from "../utils/file.js";
 import { logger } from "../utils/logger.js";
-import { generateFullReport } from "../utils/markdownGenerator.js";
+import { formatDate } from "../utils/markdownGenerator.js";
+import { contentDir } from "../utils/paths.js";
+
+/** Statuses of a run that updated modules (with screenshots and pull request) */
+const UPDATE_STATUSES = new Set(["OK", "Fail"]);
 
 /**
- * Creates content files with maintenance report
- * @param {Object} site - Site configuration object
- * @param {string} date - Date in YYYY-MM-DD format
- * @param {string} status - Status of the update (OK/Fail)
- * @param {Array<string>} diffPages - Array of pages with differences
- * @param {Array<Object>} updatedModules - Array of updated module objects
- * @param {string} prUrl - URL of the pull request
- * @returns {Promise<Object>} Object containing status and content paths
+ * Path of the report: <date>.md, unless a trace (Unchanged / Error) would
+ * overwrite the report of an update made the same day: it then gets a time suffix
+ * @param {string} dir
+ * @param {string} date
+ * @param {string} status
+ * @returns {Promise<string>}
  */
-export async function createContent(site, date, status, diffPages, updatedModules, prUrl) {
-  const contentDir = `content/websites/${site.name}`;
+async function reportPath(dir, date, status) {
+  const primary = path.join(dir, `${date}.md`);
+  if (UPDATE_STATUSES.has(status)) return primary;
 
-  try {
-    // Create the site index page if it doesn't exist
-    const indexContent = `---\ntitle: ${site.title}\n---\n`;
-    await writeFile(`${contentDir}/_index.md`, indexContent);
+  const existing = await readFile(primary, "utf8").catch(() => "");
+  if (!/^status: (OK|Fail)$/m.test(existing)) return primary;
 
-    // Report content
-    const utcDate = new Date().toISOString();
-    const dateFormatted = new Date(date).toLocaleDateString('en-US');
-    const pages = site.website.pages;
-    const siteName = site.name;
+  const time = new Date().toISOString().slice(11, 19).replaceAll(":", "");
+  return path.join(dir, `${date}-${time}.md`);
+}
 
-    let postContent = `---
-title: Module update (${dateFormatted})
-date: ${utcDate}
-status: ${status}
----\n`
+/**
+ * Writes the maintenance report of a site for the maintenance website:
+ * content/websites/<site>/_index.md (only if missing) and content/websites/<site>/<date>.md
+ * @param {Object} site - Normalized site config
+ * @param {Object} options
+ * @param {string} options.date - YYYY-MM-DD
+ * @param {"OK"|"Fail"|"Unchanged"|"Error"} options.status
+ * @param {string|null} [options.version] - Hugolify major version
+ * @param {string} options.report - Markdown body
+ * @param {Object} [options.params] - Extra front matter read by the maintenance website
+ *   (hugo, go, modules, pullRequest); empty values are left out
+ * @returns {Promise<string>} Path of the report
+ */
+export async function createContent(site, { date, status, version = null, report, params = {} }) {
+  const dir = contentDir(site.name);
 
-    postContent += generateFullReport({
-      date,
-      status,
-      diffPages,
-      updatedModules,
-      prUrl,
-      pages,
-      siteName,
-      locale: site.locale
-    });
-
-    // Write the final file
-    const filePath = `${contentDir}/${date}.md`;
-    await writeFile(filePath, postContent);
-
-    logger.success(`Content created: ${filePath}`);
-    return {
-      status: "success",
-      contentPath: filePath,
-      contentFiles: [filePath]
-    };
-  } catch (err) {
-    logger.error(`❌ Failed to create content: ${err.message}`);
-    return { status: "error" };
+  const indexPath = path.join(dir, "_index.md");
+  if (!(await pathExists(indexPath))) {
+    await writeFile(indexPath, frontMatter({ title: site.title }));
+    logger.success(`Created ${indexPath}`);
   }
+
+  const meta = {
+    title: `Module update (${formatDate(date, "en-US")})`,
+    date: new Date().toISOString(),
+    status,
+    ...(version && { version }),
+    ...Object.fromEntries(Object.entries(params).filter(([, value]) => value != null && value !== "")),
+  };
+
+  const filePath = await reportPath(dir, date, status);
+  await writeFile(filePath, `${frontMatter(meta)}\n${report}`);
+  logger.success(`Report created: ${filePath}`);
+  return filePath;
 }
