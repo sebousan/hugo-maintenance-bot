@@ -29,7 +29,8 @@ const truncate = (text, max = MAX_FIELD_LENGTH) => (text.length > max ? `${text.
  * @param {boolean} [params.merged] - Whether the pull request was merged
  * @param {string|null} [params.version] - Hugolify major version
  * @param {Array<string>} [params.diffPages] - Pages with visual differences
- * @param {Array<Object>} [params.updatedModules] - Updated Hugo modules
+ * @param {Array<string>} [params.unavailablePages] - Pages captured neither before nor after
+ * @param {Array<Object>} [params.updatedModules] - Updated Hugo modules (with `breaking`, see collectModuleChanges)
  * @param {string} [params.error] - Error message when status is "Error"
  * @returns {{ title: string, isFail: boolean, fields: Array<{ name: string, value: string }> }}
  */
@@ -40,6 +41,7 @@ export function buildNotificationPayload({
   merged = false,
   version = null,
   diffPages = [],
+  unavailablePages = [],
   updatedModules = [],
   error,
 }) {
@@ -57,8 +59,21 @@ export function buildNotificationPayload({
     fields.push({ name: "Updated modules", value: truncate(modules) });
   }
 
+  const breaking = updatedModules.filter((m) => m.breaking?.length);
+  if (breaking.length > 0) {
+    const releases = breaking.map((m) => `${m.path}: ${m.breaking.map((release) => release.tag).join(", ")}`);
+    fields.push({ name: "⚠️ Breaking changes announced", value: truncate(releases.join("\n")) });
+  }
+
   if (diffPages.length > 0) {
     fields.push({ name: "Pages with visual differences", value: truncate(diffPages.join("\n")) });
+  }
+
+  if (unavailablePages.length > 0) {
+    fields.push({
+      name: "⚠️ Pages not checked (captured neither before nor after)",
+      value: truncate(unavailablePages.join("\n")),
+    });
   }
 
   if (error) fields.push({ name: "Error", value: truncate(redact(error)) });

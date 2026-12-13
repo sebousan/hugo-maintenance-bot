@@ -47,7 +47,7 @@ export async function syncPullRequests({ sites = [], dryRun = false, root, octok
     const result = { site, file, prUrl: data.pullRequest, number: pr.number, version: data.version ?? null };
     results.push(result);
     try {
-      const { data: pull } = await client.pulls.get({ owner: pr.owner, repo: pr.repo, pull_number: pr.number });
+      const { data: pull } = await client.rest.pulls.get({ owner: pr.owner, repo: pr.repo, pull_number: pr.number });
       if (pull.state !== "closed") {
         result.status = "Open";
         logger.info(`${siteName}: pull request #${pr.number} still open`);

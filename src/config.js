@@ -12,6 +12,9 @@ export const CONTENT_DIR = path.join("content", "websites");
 export const SCREENSHOTS_DIR = path.join("static", "images", "screenshots");
 export const SCREENSHOTS_URL = "/images/screenshots";
 
+/** Branches of the module updates in the sites: <prefix><date>-<timestamp> */
+export const BRANCH_PREFIX = "mods-update-";
+
 /** Viewports available for the `screenshots` option of a site */
 export const DEVICES = Object.freeze({
   mobile: { width: 375, height: 812 },

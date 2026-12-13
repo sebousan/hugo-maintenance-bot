@@ -5,20 +5,22 @@ import { commitMaintenance } from "./commitMaintenance.js";
 import { createContent } from "./createContent.js";
 
 /**
- * Leaves a trace of a run that did not update anything (Unchanged) or failed
+ * Leaves a trace of a run that did not update anything (Unchanged), was
+ * postponed by the open pull request of a previous update (Pending) or failed
  * (Error) on the maintenance website, so that every run is visible.
  * Never throws: a missing trace must not hide the real outcome.
- * @param {{ site: Object, status: "Unchanged"|"Error", version?: string|null, toolchain?: Object, stack?: Object, error?: string }} result
+ * @param {{ site: Object, status: "Unchanged"|"Pending"|"Error", version?: string|null, toolchain?: Object,
+ *   stack?: Object, error?: string, prUrl?: string|null }} result
  * @param {{ date: string, dryRun?: boolean }} options
  * @returns {Promise<void>}
  */
 export async function recordTrace(
-  { site, status, version = null, toolchain = {}, stack = {}, error },
+  { site, status, version = null, toolchain = {}, stack = {}, error, prUrl = null },
   { date, dryRun = false },
 ) {
   try {
-    const report = generateTraceReport({ site, date, status, version, error: error && redact(error) });
-    const params = { ...stack, hugo: toolchain.hugo, go: toolchain.go };
+    const report = generateTraceReport({ site, date, status, version, error: error && redact(error), prUrl });
+    const params = { ...stack, hugo: toolchain.hugo, go: toolchain.go, pullRequest: prUrl };
     await createContent(site, { date, status, version, report, params });
     if (!dryRun) await commitMaintenance(site, date);
   } catch (err) {

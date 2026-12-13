@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.2.0
+
+### Features
+
+- "Before" screenshots from the branch built before the update (its `go.mod` and `go.sum`), the same way
+  as after it, instead of the live site: the comparison only shows what the modules changed. The live
+  site stands in when the branch does not build.
+- A page captured neither before nor after the update is no longer a difference: it is listed as
+  "not checked" (probably missing from the site: check `website.pages`) in the report, the pull request,
+  the notification and the job summary.
+- No second pull request on top of an open one: a site whose previous update is still open
+  (`mods-update-*` branch) is postponed, with a `Pending` trace linking that pull request.
+- Module changes: the report and the pull request link the changes of each GitHub module and quote the
+  breaking changes announced by the release notes between both versions, plus any new major version.
+  They are notified, and counted in the `breaking` front matter field.
+
 ## 2.1.0
 
 ### Features

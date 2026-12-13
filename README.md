@@ -100,13 +100,23 @@ For each site and run, the bot writes `content/websites/<name>/<YYYY-MM-DD>.md` 
 | `OK` | Modules updated, no visual difference: the pull request was merged |
 | `Fail` | Modules updated, visual differences: the pull request is left open |
 | `Unchanged` | No module to update |
+| `Pending` | Not updated: the pull request of a previous update is still open (merge or close it) |
 | `Error` | The run failed (clone, build…): the error is in the report |
+
+The "before" screenshots come from the branch built before the update, the same way as after it:
+the comparison shows what the modules changed, not the differences between production and a local
+build (redirects, CDN, analytics…). When the branch does not build, the live site stands in.
+A page captured neither before nor after is not a difference but listed as "not checked"
+(probably missing: check `website.pages`).
+
+The report links the changes of each module (GitHub compare) and quotes the breaking changes announced
+by the release notes between both versions, plus any new major version; they are also notified.
 
 Other front matter fields, when known: `version` (Hugolify major version, from `go.mod`),
 `theme` and `admin` (versions of `hugolify-theme` and `hugolify-admin` on the branch: after the update
 only when the pull request was merged), `css` (`DS` for `hugolify-theme-design-system`, `BS` for Bootstrap),
-`hugo` and `go` (versions pinned in the site's `netlify.toml`), `modules` (number of updated modules)
-and `pullRequest` (URL). The bot warns when the site is deployed with another Hugo minor version
+`hugo` and `go` (versions pinned in the site's `netlify.toml`), `modules` (number of updated modules),
+`breaking` (number of modules announcing a breaking change) and `pullRequest` (URL). The bot warns when the site is deployed with another Hugo minor version
 than the one it builds with.
 
 Screenshots go to `static/images/screenshots/<name>/<YYYY-MM-DD>/{before,after,compare}/`.

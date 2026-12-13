@@ -1,4 +1,5 @@
 // steps/createBranch.js
+import { BRANCH_PREFIX } from "../config.js";
 import { run } from "../utils/exec.js";
 import { gitAuthEnv, gitIdentityEnv } from "../utils/git.js";
 import { logger } from "../utils/logger.js";
@@ -12,7 +13,7 @@ import { logger } from "../utils/logger.js";
  * @returns {Promise<string>} Branch name
  */
 export async function createBranch(site, { tmpPath, date }) {
-  const branchName = `mods-update-${date}-${Date.now()}`;
+  const branchName = `${BRANCH_PREFIX}${date}-${Date.now()}`;
   const cwd = tmpPath;
 
   logger.info(`Creating branch ${branchName}…`);

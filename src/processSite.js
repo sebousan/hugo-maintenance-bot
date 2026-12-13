@@ -9,13 +9,16 @@ import { createBranch } from "./steps/createBranch.js";
 import { createContent } from "./steps/createContent.js";
 import { createPullRequest } from "./steps/createPullRequest.js";
 import { createScreenshots } from "./steps/createScreenshots.js";
+import { findOpenPullRequest } from "./steps/findOpenPullRequest.js";
 import { mergePullRequest } from "./steps/mergePullRequest.js";
 import { recordTrace } from "./steps/recordTrace.js";
 import { updateModules } from "./steps/updateModules.js";
 import { summarizeStderr } from "./utils/exec.js";
+import { getOctokit } from "./utils/github.js";
 import { logger } from "./utils/logger.js";
 import { generateFullReport } from "./utils/markdownGenerator.js";
 import { notify } from "./utils/notifiers/index.js";
+import { collectModuleChanges } from "./utils/releaseNotes.js";
 import { startStaticServer } from "./utils/staticServer.js";
 
 /**
@@ -32,18 +35,40 @@ function checkVersion(site, detected) {
 }
 
 /**
- * Screenshots the local build, served on a temporary local server
+ * Screenshots a local build, served on a temporary local server
  * @param {Object} site
  * @param {string} date
  * @param {string} publicPath
+ * @param {"before"|"after"} type
  */
-async function screenshotLocalBuild(site, date, publicPath) {
+async function screenshotLocalBuild(site, date, publicPath, type) {
   const server = await startStaticServer(publicPath);
   try {
-    await createScreenshots(site, { type: "after", date, baseUrl: server.url });
+    await createScreenshots(site, { type, date, baseUrl: server.url });
   } finally {
     await server.close();
   }
+}
+
+/**
+ * Postpones the update of a site whose previous update is still under review:
+ * a second pull request would conflict with it, and with the fixes pushed on it.
+ * In a dry run, the site is processed anyway.
+ * @param {Object} site
+ * @param {{ date: string, dryRun: boolean }} options
+ * @returns {Promise<Object|null>} The "Pending" result, or null to go on
+ */
+async function postponeIfPending(site, { date, dryRun }) {
+  const open = await findOpenPullRequest(site);
+  if (!open) return null;
+  if (dryRun) {
+    logger.info(`Pull request #${open.number} of a previous update still open: processed anyway (dry run)`);
+    return null;
+  }
+  logger.warn(`Pull request #${open.number} of a previous update still open (${open.url}): update postponed`);
+  const result = { site, status: "Pending", version: site.version ?? null, prUrl: open.url };
+  await recordTrace(result, { date, dryRun });
+  return result;
 }
 
 /**
@@ -53,27 +78,37 @@ async function screenshotLocalBuild(site, date, publicPath) {
  * @returns {Promise<Object>} Result: { site, status, version, updatedModules, diffPages, prUrl, merged }
  */
 export async function processSite(site, { date, dryRun = false, systemHugo = false }) {
+  const pending = await postponeIfPending(site, { date, dryRun });
+  if (pending) return pending;
+
   const tmpPath = await mkdtemp(path.join(os.tmpdir(), `${site.name}-${Date.now()}-`));
 
   try {
     // 1. Clone, update the modules, build
-    const { hasChanges, publicPath, updatedModules, version, toolchain, stack, updatedStack } = await updateModules(
-      site,
-      { tmpPath, systemHugo },
-    );
+    const updated = await updateModules(site, { tmpPath, systemHugo });
+    const { hasChanges, publicPath, beforePath, version, toolchain, stack, updatedStack } = updated;
     checkVersion(site, version);
     if (!hasChanges) {
-      const result = { site, status: "Unchanged", version, updatedModules };
+      const result = { site, status: "Unchanged", version, updatedModules: updated.updatedModules };
       await recordTrace({ ...result, toolchain, stack }, { date, dryRun }); // every run leaves a trace, even without update
       return result;
     }
 
-    // 2–3. Screenshots: online site (before) and local build (after)
-    await createScreenshots(site, { type: "before", date, baseUrl: site.website.url });
-    await screenshotLocalBuild(site, date, publicPath);
+    // Links to the changes of each module, breaking changes announced by their release notes
+    const octokit = process.env.GH_TOKEN ? getOctokit() : null;
+    const updatedModules = await collectModuleChanges(updated.updatedModules, { octokit });
+
+    // 2–3. Screenshots before and after the update, both from local builds: only the modules
+    // differ. The live site stands in for "before" when the branch did not build.
+    if (beforePath) await screenshotLocalBuild(site, date, beforePath, "before");
+    else await createScreenshots(site, { type: "before", date, baseUrl: site.website.url });
+    await screenshotLocalBuild(site, date, publicPath, "after");
 
     // 4. Compare
-    const comparison = await compareScreenshots(site, { date });
+    const comparison = {
+      ...(await compareScreenshots(site, { date })),
+      before: beforePath ? "build" : "live",
+    };
     const reportParams = { site, date, comparison, updatedModules, version };
 
     // 5–6. Branch, pull request, merge when there is no visual difference
@@ -97,6 +132,7 @@ export async function processSite(site, { date, dryRun = false, systemHugo = fal
       hugo: toolchain.hugo,
       go: toolchain.go,
       modules: updatedModules.length,
+      breaking: updatedModules.filter((module) => module.breaking).length || null, // modules announcing one
       pullRequest: pr?.url,
     };
     await createContent(site, { date, status: comparison.status, version, report, params });
@@ -107,6 +143,7 @@ export async function processSite(site, { date, dryRun = false, systemHugo = fal
       version,
       updatedModules,
       diffPages: comparison.diffPages,
+      unavailablePages: comparison.unavailablePages,
       prUrl: pr?.url ?? null,
       merged,
     };

@@ -25,7 +25,7 @@ export function formatDate(date, locale = "en-US", options = {}) {
 function describeProblem(result) {
   switch (result.reason) {
     case "missing":
-      return "screenshot missing (capture failed)";
+      return result.side ? `no screenshot ${result.side} the update (capture failed)` : "screenshot missing (capture failed)";
     case "error":
       return `comparison failed (${result.error})`;
     case "size":
@@ -59,6 +59,10 @@ export function generateDateSection(date, locale = "en-US") {
 export function generateStatusSection({ site, date, comparison, version = null, includeImages = true }) {
   const lines = ["## Status", "", comparison.status === "Fail" ? "❌ Failed" : "✅ Success"];
   if (version) lines.push("", `Hugolify: **${version}**`);
+  if (comparison.before === "build") lines.push("", "Compared with: the branch built before the update");
+  else if (comparison.before === "live") {
+    lines.push("", "Compared with: the live site (the branch did not build before the update)");
+  }
 
   if (comparison.status === "Fail" && comparison.diffPages.length > 0) {
     lines.push("", "## Problematic pages");
@@ -84,15 +88,56 @@ export function generateStatusSection({ site, date, comparison, version = null, 
 }
 
 /**
- * Generates the updated modules section: one row per module, version before and after
- * @param {Array<{ path: string, before: string|null, after: string|null }>} [updatedModules]
+ * Generates the updated modules section: one row per module, version before and after,
+ * and the link to its changes when known (see collectModuleChanges)
+ * @param {Array<{ path: string, before: string|null, after: string|null, compareUrl?: string }>} [updatedModules]
  * @returns {string}
  */
 export function generateModulesSection(updatedModules = []) {
   if (updatedModules.length === 0) return "## Updated modules\n\nNo modules updated.\n";
 
-  const rows = updatedModules.map(({ path, before, after }) => `| \`${path}\` | ${before ?? "—"} | ${after ?? "—"} |`);
-  return ["## Updated modules", "", "| Module | Before | After |", "| --- | --- | --- |", ...rows, ""].join("\n");
+  const links = updatedModules.some((module) => module.compareUrl);
+  const header = links ? "| Module | Before | After | Changes |\n| --- | --- | --- | --- |" : "| Module | Before | After |\n| --- | --- | --- |";
+  const rows = updatedModules.map(({ path, before, after, compareUrl, breaking }) => {
+    const row = `| \`${path}\` | ${before ?? "—"} | ${after ?? "—"} |`;
+    if (!links) return row;
+    return `${row} ${compareUrl ? `[diff](${compareUrl})` : ""}${breaking ? " ⚠️ breaking" : ""} |`;
+  });
+  return ["## Updated modules", "", header, ...rows, ""].join("\n");
+}
+
+/**
+ * Generates the section of the breaking changes announced by the release notes
+ * of the updated modules (empty when none)
+ * @param {Array<{ path: string, breaking?: Array<{ tag: string, url: string, lines: string[] }> }>} [updatedModules]
+ * @returns {string}
+ */
+export function generateBreakingSection(updatedModules = []) {
+  const modules = updatedModules.filter((module) => module.breaking?.length);
+  if (modules.length === 0) return "";
+
+  const lines = ["## ⚠️ Breaking changes", "", "Announced by the release notes of the updated modules:"];
+  for (const { path, breaking } of modules) {
+    lines.push("", `### \`${path}\``);
+    for (const release of breaking) {
+      lines.push("", `[${release.tag}](${release.url})`, "", ...release.lines.map((line) => `- ${line}`));
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Generates the section of the pages captured neither before nor after the
+ * update: not a difference, but a page that probably does not exist (empty when none)
+ * @param {Object} site
+ * @param {string[]} [unavailablePages]
+ * @returns {string}
+ */
+export function generateUnavailableSection(site, unavailablePages = []) {
+  if (unavailablePages.length === 0) return "";
+  const pages = unavailablePages.map((pagePath) => `- ${pagePath}`);
+  const config = site.file ? `\`website.pages\` of \`${site.file}\`` : "`website.pages` of the site config";
+  return ["## ⚠️ Pages not checked", "", "Captured neither before nor after the update (missing page?):", "", ...pages, "", `Check ${config}.`, ""].join("\n");
 }
 
 /**
@@ -141,15 +186,22 @@ export function generateScreenshotsSection(site, date) {
  * @param {Object} params
  * @param {Object} params.site - Normalized site config
  * @param {string} params.date - YYYY-MM-DD
- * @param {"Unchanged"|"Error"} params.status
+ * @param {"Unchanged"|"Error"|"Pending"} params.status
  * @param {string|null} [params.version] - Hugolify major version
  * @param {string} [params.error] - Error message (already redacted)
+ * @param {string|null} [params.prUrl] - Pending: the pull request still open
  * @returns {string}
  */
-export function generateTraceReport({ site, date, status, version = null, error }) {
+export function generateTraceReport({ site, date, status, version = null, error, prUrl = null }) {
   const lines = ["## Status", ""];
   if (status === "Error") {
     lines.push("💥 Error", "", "```text", error ?? "Unknown error", "```");
+  } else if (status === "Pending") {
+    lines.push(
+      `⏳ Update postponed: the pull request of a previous update is still open${prUrl ? ` (${prUrl})` : ""}.`,
+      "",
+      "Merge or close it: the next run updates the modules again."
+    );
   } else {
     lines.push("⏭️ No module update: the site is up to date");
   }
@@ -184,7 +236,9 @@ export function generateFullReport({
   const report = [
     generateDateSection(date, site.locale),
     generateStatusSection({ site, date, comparison, version, includeImages: includeScreenshots }),
+    generateUnavailableSection(site, comparison.unavailablePages),
     generateModulesSection(updatedModules),
+    generateBreakingSection(updatedModules),
     generatePrSection(prUrl, merged),
     includeScreenshots ? generateScreenshotsSection(site, date) : "",
   ]

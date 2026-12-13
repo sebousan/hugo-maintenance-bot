@@ -20,11 +20,13 @@ const report = (fields, body = "## Problematic pages\n\n- /\n") =>
 
 /** GitHub client answering from a table: "owner/repo#number" → pull request, or an Error to throw */
 const fakeOctokit = (pulls) => ({
-  pulls: {
-    get: async ({ owner, repo, pull_number: number }) => {
-      const pull = pulls[`${owner}/${repo}#${number}`];
-      if (pull instanceof Error) throw pull;
-      return { data: pull };
+  rest: {
+    pulls: {
+      get: async ({ owner, repo, pull_number: number }) => {
+        const pull = pulls[`${owner}/${repo}#${number}`];
+        if (pull instanceof Error) throw pull;
+        return { data: pull };
+      },
     },
   },
 });

@@ -2,7 +2,17 @@
 import { appendFile } from "node:fs/promises";
 import { logger, redact } from "./logger.js";
 
-const ICONS = { OK: "✅", Fail: "❌", Error: "💥", Unchanged: "⏭️", Skipped: "⏸️", Fixed: "✅", Closed: "🚫", Open: "⏳" };
+const ICONS = {
+  OK: "✅",
+  Fail: "❌",
+  Error: "💥",
+  Unchanged: "⏭️",
+  Skipped: "⏸️",
+  Pending: "⏳",
+  Fixed: "✅",
+  Closed: "🚫",
+  Open: "⏳",
+};
 
 /**
  * Logs a recap of a pull requests follow-up and, in GitHub Actions, writes it
@@ -54,10 +64,12 @@ export async function writeSummary(results, date) {
   const file = process.env.GITHUB_STEP_SUMMARY;
   if (!file || results.length === 0) return;
 
-  const rows = results.map(({ site, status, version, prUrl, merged, error, reportError, diffPages = [] }) => {
+  const rows = results.map((result) => {
+    const { site, status, version, prUrl, merged, error, reportError, diffPages = [], unavailablePages = [] } = result;
     const pr = prUrl ? `[PR](${prUrl})${merged ? " merged" : " open"}` : "";
     const problem = error ?? (reportError && `⚠️ Report not pushed: ${reportError}`);
-    const details = (problem ? redact(problem).split("\n")[0] : diffPages.join(", ")).replaceAll("|", "\\|");
+    const pages = [diffPages.join(", "), unavailablePages.length ? `not checked: ${unavailablePages.join(", ")}` : ""];
+    const details = (problem ? redact(problem).split("\n")[0] : pages.filter(Boolean).join(" · ")).replaceAll("|", "\\|");
     return `| ${site.title} | ${site.group} | ${version ?? site.version ?? "?"} | ${ICONS[status] ?? ""} ${status} | ${pr} | ${details} |`;
   });
 

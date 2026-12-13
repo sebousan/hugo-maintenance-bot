@@ -6,9 +6,14 @@ import { compareImages } from "../utils/compareImages.js";
 import { logger } from "../utils/logger.js";
 import { screenshotDir, screenshotFileName } from "../utils/paths.js";
 
+/** Reads a screenshot, null when it was not taken */
+const readScreenshot = (file) => readFile(file).catch(() => null);
+
 /**
  * Compares the before/after screenshots of one page on one device.
- * A missing screenshot is a problem: the page could not be checked.
+ * A screenshot missing on one side is a problem: the update broke the page, or
+ * it could not be checked. Missing on both sides, the page is "unavailable":
+ * no difference, but probably a page that does not exist (site config).
  * @param {Object} site
  * @param {string} date
  * @param {string} fileName
@@ -16,16 +21,12 @@ import { screenshotDir, screenshotFileName } from "../utils/paths.js";
  * @returns {Promise<Object>}
  */
 async function compareOne(site, date, fileName, compareDir) {
-  let before;
-  let after;
-  try {
-    [before, after] = await Promise.all([
-      readFile(path.join(screenshotDir(site.name, date, "before"), fileName)),
-      readFile(path.join(screenshotDir(site.name, date, "after"), fileName)),
-    ]);
-  } catch {
-    return { hasProblem: true, reason: "missing" };
-  }
+  const [before, after] = await Promise.all([
+    readScreenshot(path.join(screenshotDir(site.name, date, "before"), fileName)),
+    readScreenshot(path.join(screenshotDir(site.name, date, "after"), fileName)),
+  ]);
+  if (!before && !after) return { hasProblem: false, reason: "unavailable" };
+  if (!before || !after) return { hasProblem: true, reason: "missing", side: before ? "after" : "before" };
 
   try {
     const { diff, ...result } = compareImages(before, after);
@@ -45,7 +46,8 @@ async function compareOne(site, date, fileName, compareDir) {
  * @param {Object} site - Normalized site config
  * @param {Object} options
  * @param {string} options.date - YYYY-MM-DD
- * @returns {Promise<{ status: "OK"|"Fail", diffPages: string[], timestamp: string, details: Object }>}
+ * @returns {Promise<{ status: "OK"|"Fail", diffPages: string[], unavailablePages: string[],
+ *   timestamp: string, details: Object }>} unavailablePages: captured neither before nor after
  */
 export async function compareScreenshots(site, { date }) {
   const compareDir = screenshotDir(site.name, date, "compare");
@@ -54,6 +56,7 @@ export async function compareScreenshots(site, { date }) {
 
   const details = {};
   const diffPages = new Set();
+  const unavailablePages = new Set();
 
   for (const pagePath of site.website.pages) {
     details[pagePath] = {};
@@ -64,12 +67,17 @@ export async function compareScreenshots(site, { date }) {
       details[pagePath][device] = result;
 
       const label = `${pagePath} (${device})`;
+      if (result.reason === "unavailable") {
+        unavailablePages.add(pagePath);
+        logger.warn(`${label}: captured neither before nor after, check website.pages of ${site.file ?? site.name}`);
+        continue;
+      }
       if (!result.hasProblem) {
         logger.info(`${label}: ${result.diffPercent}% different`);
         continue;
       }
       diffPages.add(pagePath);
-      if (result.reason === "missing") logger.warn(`${label}: screenshot missing`);
+      if (result.reason === "missing") logger.warn(`${label}: screenshot missing ${result.side}`);
       else if (result.reason === "error") logger.error(`${label}: ${result.error}`);
       else logger.warn(`${label}: ${result.diffPercent}% different${result.sizeChanged ? " (size changed)" : ""}`);
     }
@@ -78,6 +86,7 @@ export async function compareScreenshots(site, { date }) {
   const result = {
     status: diffPages.size > 0 ? "Fail" : "OK",
     diffPages: [...diffPages],
+    unavailablePages: [...unavailablePages],
     timestamp: new Date().toISOString(),
     details,
   };
