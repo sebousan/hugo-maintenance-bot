@@ -6,6 +6,8 @@ import { CONTENT_DIR } from "../config.js";
 
 const FRONT_MATTER = /^---\n([\s\S]*?\n)?---\n/;
 const PULL_REQUEST = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)\/?$/;
+/** Pull request URL in the body of a report written before the `pullRequest` field (bot < 2) */
+const PULL_REQUEST_IN_TEXT = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/;
 
 /**
  * Splits a GitHub pull request URL
@@ -43,9 +45,10 @@ export function setFrontMatter(text, values) {
 }
 
 /**
- * Reports of the maintenance website: content/websites/<site>/<date>.md
+ * Reports of the maintenance website: content/websites/<site>/<date>.md.
+ * `pullRequest`: its front matter field, else (older reports) the first pull request URL of its body.
  * @param {string} [root]
- * @returns {Promise<Array<{ file: string, siteName: string, data: Record<string, unknown> }>>}
+ * @returns {Promise<Array<{ file: string, siteName: string, data: Record<string, unknown>, pullRequest: string|null }>>}
  */
 export async function listReports(root = CONTENT_DIR) {
   const dirs = await readdir(root, { withFileTypes: true }).catch((err) => {
@@ -58,8 +61,11 @@ export async function listReports(root = CONTENT_DIR) {
     const files = await readdir(path.join(root, dir.name));
     for (const name of files.filter((file) => file.endsWith(".md") && !file.startsWith("_index")).sort()) {
       const file = path.join(root, dir.name, name);
-      const data = readFrontMatter(await readFile(file, "utf8"));
-      if (data) reports.push({ file, siteName: dir.name, data });
+      const text = await readFile(file, "utf8");
+      const data = readFrontMatter(text);
+      if (!data) continue;
+      const pullRequest = typeof data.pullRequest === "string" ? data.pullRequest : (PULL_REQUEST_IN_TEXT.exec(text)?.[0] ?? null);
+      reports.push({ file, siteName: dir.name, data, pullRequest });
     }
   }
   return reports;

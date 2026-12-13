@@ -88,6 +88,8 @@ describe("syncPullRequests", () => {
     await write(path.join(reports, "closed", "2026-12-13.md"), report("status: Fail\npullRequest: https://github.com/o/closed/pull/2\n"));
     await write(path.join(reports, "open", "2026-12-13.md"), report("status: Fail\npullRequest: https://github.com/o/open/pull/3\n"));
     await write(path.join(reports, "broken", "2026-12-13.md"), report("status: Fail\npullRequest: https://github.com/o/broken/pull/4\n"));
+    // Written by bot < 2: the pull request URL is only in the body
+    await write(path.join(reports, "legacy", "2025-11-17.md"), report("status: Fail\n", "## Pull request\n\nhttps://github.com/o/merged/pull/1 (open)\n"));
     // Not followed up: merged by the bot, already resolved, no pull request
     await write(path.join(reports, "ok", "2026-12-13.md"), report("status: OK\npullRequest: https://github.com/o/merged/pull/1\n"));
     await write(path.join(reports, "done", "2026-12-01.md"), report("status: Fail\npullRequest: https://github.com/o/closed/pull/2\nresolution: closed\n"));
@@ -112,7 +114,9 @@ describe("syncPullRequests", () => {
     const results = await syncPullRequests({ sites, dryRun: true, octokit: fakeOctokit(pulls) });
 
     const byName = Object.fromEntries(results.map((result) => [result.site.name, result]));
-    assert.deepEqual(Object.keys(byName).sort(), ["broken", "closed", "merged", "open"]);
+    assert.deepEqual(Object.keys(byName).sort(), ["broken", "closed", "legacy", "merged", "open"]);
+    assert.equal(byName.legacy.status, "Fixed");
+    assert.equal(byName.legacy.prUrl, "https://github.com/o/merged/pull/1");
     assert.equal(byName.merged.status, "Fixed");
     assert.equal(byName.merged.site.title, "Merged site");
     assert.equal(byName.closed.status, "Closed");
@@ -126,7 +130,10 @@ describe("syncPullRequests", () => {
     assert.match(await readFile("content/websites/closed/2026-12-13.md", "utf8"), /^resolution: closed$/m);
     assert.doesNotMatch(await readFile("content/websites/open/2026-12-13.md", "utf8"), /resolution/);
     assert.doesNotMatch(await readFile("content/websites/broken/2026-12-13.md", "utf8"), /resolution/);
-    assert.equal(git(work, "status", "--porcelain").split("\n").length, 2, "nothing committed");
+    const legacy = await readFile("content/websites/legacy/2025-11-17.md", "utf8");
+    assert.match(legacy, /^status: Fail\npullRequest: https:\/\/github\.com\/o\/merged\/pull\/1\nresolution: merged\n/m);
+    assert.match(legacy, /\(open\)\n$/, "body untouched");
+    assert.equal(git(work, "status", "--porcelain").split("\n").length, 3, "nothing committed");
   });
 
   it("pushes the resolved reports in one commit, then finds nothing left to resolve", async () => {
@@ -134,10 +141,10 @@ describe("syncPullRequests", () => {
     const results = await syncPullRequests({ octokit: fakeOctokit(pulls) });
     assert.equal(results.filter((result) => result.reportError).length, 0);
 
-    assert.equal(git(remote, "log", "-1", "--format=%an|%s"), "Bot|chore: follow up pull requests (closed #2, merged #1)");
+    assert.equal(git(remote, "log", "-1", "--format=%an|%s"), "Bot|chore: follow up pull requests (closed #2, legacy #1, merged #1)");
     assert.equal(
       git(remote, "show", "--name-only", "--format=", "HEAD"),
-      "content/websites/closed/2026-12-13.md\ncontent/websites/merged/2026-12-13.md"
+      "content/websites/closed/2026-12-13.md\ncontent/websites/legacy/2025-11-17.md\ncontent/websites/merged/2026-12-13.md"
     );
 
     const again = await syncPullRequests({ octokit: fakeOctokit(pulls) });

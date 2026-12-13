@@ -15,6 +15,8 @@
 - Module changes: the report and the pull request link the changes of each GitHub module and quote the
   breaking changes announced by the release notes between both versions, plus any new major version.
   They are notified, and counted in the `breaking` front matter field.
+- `--pull-requests` also follows up the reports written before the `pullRequest` field (the URL is read
+  from their body, and the field added). A resolution older than 7 days is recorded without notification.
 
 ## 2.1.0
 
