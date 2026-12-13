@@ -21,8 +21,8 @@
 
 ### Features
 
-- `autoUpdate: false` in a site config: the site is left out of runs on every site or on a group, and
-  still processed when targeted by name.
+- `autoUpdate: false` in a site config: the site is never processed in CI (even when targeted by name);
+  locally, it is processed only when targeted by name.
 - `version` in a site config (Hugolify major version), with a warning when it does not match `go.mod`.
 - `--dry-run`: update, build, screenshots and report only, without push, pull request, merge, commit or
   notification.

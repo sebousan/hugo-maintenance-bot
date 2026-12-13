@@ -1,10 +1,11 @@
 // index.js
 import { processSite } from "./processSite.js";
 import { recordTrace } from "./steps/recordTrace.js";
+import { isCI } from "./utils/ci.js";
 import { logger } from "./utils/logger.js";
 import { notify } from "./utils/notifiers/index.js";
 import { writeSummary } from "./utils/summary.js";
-import { loadSites } from "./utils/websites.js";
+import { loadSites, selectSites } from "./utils/websites.js";
 
 /**
  * Runs the Hugo modules maintenance
@@ -21,15 +22,15 @@ export async function main(options = {}) {
   const { sites, errors, scope } = await loadSites(target);
   if (sites.length === 0 && errors.length === 0) throw new Error(`No site found for "${target ?? "all"}"`);
 
-  // `autoUpdate: false` keeps a site out of automatic runs (all sites, a group);
-  // naming the site explicitly still processes it
-  const skipped = scope === "site" ? [] : sites.filter((site) => !site.autoUpdate);
-  const toProcess = sites.filter((site) => !skipped.includes(site));
+  // `autoUpdate: false`: never processed in CI, locally only when the site is targeted by name
+  const ci = isCI();
+  const { toProcess, skipped } = selectSites(sites, { scope, ci });
 
   const date = new Date().toISOString().slice(0, 10);
   logger.info(`Processing ${toProcess.length} site(s) on ${date}${dryRun ? " (dry run)" : ""}…`);
   if (skipped.length > 0) {
-    logger.info(`Skipped (autoUpdate: false): ${skipped.map((site) => site.name).join(", ")}`);
+    const how = ci ? "never processed in CI: run it locally by name" : "target the site by name to process it";
+    logger.info(`Skipped (autoUpdate: false, ${how}): ${skipped.map((site) => site.name).join(", ")}`);
   }
 
   const results = [

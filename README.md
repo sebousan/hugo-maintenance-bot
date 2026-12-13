@@ -35,7 +35,7 @@ npx hugo-maintenance
 # Process all sites in a specific folder : datas/folder
 npx hugo-maintenance folder
 
-# Process a specific site : datas/folder/website.yaml (even with autoUpdate: false)
+# Process a specific site : datas/folder/website.yaml (with autoUpdate: false, locally only)
 npx hugo-maintenance website
 
 # Update, build, take screenshots and write the report only:
@@ -68,7 +68,7 @@ title: My Site
 name: mysite             # letters, digits, "-" and "_" only
 locale: fr-FR            # dates of the report (default: en-US)
 version: v2              # optional: Hugolify major version, checked against go.mod
-autoUpdate: true         # optional: false keeps the site out of folder/all runs
+autoUpdate: true         # optional: false = never processed in CI; locally, only when targeted by name
 packageManager: yarn     # optional: npm, pnpm or yarn (guessed from the lock file)
 repository:
   branch: main

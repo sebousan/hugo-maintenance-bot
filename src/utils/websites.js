@@ -83,3 +83,16 @@ export async function loadSites(target = null) {
   const ownErrors = errors.filter((error) => path.parse(error.file).name === target);
   return { sites: site ? [site] : [], errors: ownErrors, scope: "site" };
 }
+
+/**
+ * Splits the loaded sites into the ones to process and the ones left out:
+ * a site with `autoUpdate: false` is never processed in CI, and locally only when targeted by name
+ * @param {Array<Object>} sites - Normalized site configs
+ * @param {{ scope: "all"|"group"|"site", ci: boolean }} options
+ * @returns {{ toProcess: Array<Object>, skipped: Array<Object> }}
+ */
+export function selectSites(sites, { scope, ci }) {
+  const manual = scope === "site" && !ci;
+  const skipped = manual ? [] : sites.filter((site) => !site.autoUpdate);
+  return { toProcess: sites.filter((site) => !skipped.includes(site)), skipped };
+}
