@@ -32,7 +32,7 @@
         "./package.json": "./package.json"
     },
     "bin": {
-        "hugo-maintenance": "./bin/cli.js"
+        "hugo-maintenance": "bin/cli.js"
     },
     "files": [
         "bin",
