@@ -51,7 +51,7 @@ npx hugo-maintenance --pull-requests
 
 The command exits with code 1 when a site failed (invalid config, build error…), so that CI shows it.
 
-### Hugo version
+### Hugo and Dart Sass versions
 
 Each site is updated and built with the Hugo version it is deployed with: `HUGO_VERSION` of its
 `netlify.toml`. That version is downloaded once from the Hugo GitHub releases (extended edition when
@@ -59,6 +59,12 @@ available), checked against the SHA-256 published with the release, and cached i
 `~/.cache/hugo-maintenance-bot/hugo/<version>/` (see `BOT_CACHE_DIR`). Linux (amd64, arm64) and macOS are
 supported. Without a pinned version, or if the download fails, the bot uses the `hugo` of the PATH and
 warns when its version differs from the site's.
+
+Hugo compiles Sass with the `sass` executable of the PATH (Dart Sass), which recent Hugo versions require.
+The builds get the Dart Sass version the site is deployed with: `DART_SASS_VERSION` of its `netlify.toml`,
+downloaded once from the Dart Sass GitHub releases, checked against the SHA-256 GitHub records for the
+archive, and cached in `~/.cache/hugo-maintenance-bot/dart-sass/<version>/`. Without a pinned version, or
+if the download fails, the builds use the `sass` of the PATH, if any. `--system-hugo` does not change it.
 
 ## Configuration
 
@@ -137,7 +143,7 @@ on GitHub: one merged or closed since is recorded in its report (`resolution: me
 | `GH_TOKEN` | ✅ | GitHub Personal Access Token (clone, branch, PR, merge) |
 | `GIT_USER_EMAIL` | ✅ | Git user email for commits |
 | `GIT_USER_NAME` | ✅ | Git user name for commits |
-| `BOT_CACHE_DIR` | | Cache folder (Hugo binaries); default `$XDG_CACHE_HOME/hugo-maintenance-bot` or `~/.cache/hugo-maintenance-bot` |
+| `BOT_CACHE_DIR` | | Cache folder (Hugo and Dart Sass); default `$XDG_CACHE_HOME/hugo-maintenance-bot` or `~/.cache/hugo-maintenance-bot` |
 
 For local runs, put them in a `.env` file: it is read by the CLI and never overrides the real environment.
 
@@ -152,6 +158,9 @@ For local runs, put them in a `.env` file: it is read by the CLI and never overr
 - Logs mask the token and webhook URLs.
 - Hugo binaries come from the official GitHub releases, are checked against their published SHA-256
   and must report the expected version before being cached.
+- Dart Sass comes from its official GitHub releases, is checked against the SHA-256 GitHub records for
+  the archive (the token, when set, only goes to the GitHub API, never to the download) and must report
+  the expected version before being cached.
 
 ## Notifications
 

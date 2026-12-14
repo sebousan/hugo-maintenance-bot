@@ -3,13 +3,13 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { run } from "./exec.js";
 
-const VERSION_KEYS = { hugo: "HUGO_VERSION", go: "GO_VERSION" };
+const VERSION_KEYS = { hugo: "HUGO_VERSION", go: "GO_VERSION", sass: "DART_SASS_VERSION" };
 
 /**
- * Hugo and Go versions pinned in a netlify.toml ([build.environment], else the first one found).
- * Only reads `KEY = "value"` lines: no TOML dependency for two strings.
+ * Hugo, Go and Dart Sass versions pinned in a netlify.toml ([build.environment], else the first one found).
+ * Only reads `KEY = "value"` lines: no TOML dependency for three strings.
  * @param {string} toml
- * @returns {{ hugo: string|null, go: string|null }}
+ * @returns {{ hugo: string|null, go: string|null, sass: string|null }}
  */
 export function parseNetlifyVersions(toml) {
   const found = { build: {}, other: {} };
@@ -33,9 +33,9 @@ export function parseNetlifyVersions(toml) {
 }
 
 /**
- * Hugo and Go versions the site is deployed with (its netlify.toml), when pinned
+ * Hugo, Go and Dart Sass versions the site is deployed with (its netlify.toml), when pinned
  * @param {string} dir - Site folder
- * @returns {Promise<{ hugo: string|null, go: string|null }>}
+ * @returns {Promise<{ hugo: string|null, go: string|null, sass: string|null }>}
  */
 export async function readToolchain(dir) {
   const toml = await readFile(path.join(dir, "netlify.toml"), "utf8").catch(() => "");

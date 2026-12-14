@@ -8,6 +8,7 @@ import { cloneUrl, gitAuthEnv } from "../utils/git.js";
 import { detectHugolifyStack, detectHugolifyVersion, diffGoMod } from "../utils/gomod.js";
 import { logger } from "../utils/logger.js";
 import { resolveHugo } from "../utils/hugo.js";
+import { resolveDartSass } from "../utils/sass.js";
 import { differentMinor, readToolchain } from "../utils/toolchain.js";
 
 /** Build of the branch before the update, inside the clone (untracked: never committed) */
@@ -52,9 +53,10 @@ async function writeModuleFiles(cwd, files) {
  * @param {string} options.tmpPath - Clone of the site
  * @param {Record<string, string|null>} options.moduleFiles - Module files before the update
  * @param {Record<string, string>} options.gitEnv - Environment with the git credentials
+ * @param {Record<string, string>} options.buildEnv - Variables of the builds (PATH with Dart Sass)
  * @returns {Promise<string|null>} Folder of the build, null when the branch does not build
  */
-async function buildBefore(hugo, { tmpPath, moduleFiles, gitEnv }) {
+async function buildBefore(hugo, { tmpPath, moduleFiles, gitEnv, buildEnv }) {
   // Put back after this build: the updated module files, and the build stats it rewrites
   const stats = path.join(tmpPath, "hugo_stats.json");
   const updated = {
@@ -72,7 +74,7 @@ async function buildBefore(hugo, { tmpPath, moduleFiles, gitEnv }) {
     // exactly as without this one
     await run(hugo.bin, ["--gc", "--minify", "--destination", destination], {
       cwd: tmpPath,
-      env: safeEnv({ HUGO_RESOURCEDIR: `${destination}-resources` }),
+      env: safeEnv({ ...buildEnv, HUGO_RESOURCEDIR: `${destination}-resources` }),
       stream: true,
     });
     return destination;
@@ -136,7 +138,7 @@ async function installDependencies(site, cwd, attempts = 3) {
  * @param {string} options.tmpPath - Empty temporary folder to clone into
  * @param {boolean} [options.systemHugo] - Use the hugo of the PATH instead of the version pinned for the site
  * @returns {Promise<{ hasChanges: boolean, updatedModules: Array, version: string|null,
- *   toolchain: { hugo: string|null, go: string|null },
+ *   toolchain: { hugo: string|null, go: string|null, sass: string|null },
  *   stack: Object, updatedStack: Object, publicPath?: string, beforePath?: string|null }>}
  *   `stack`: Hugolify theme / admin versions and CSS framework of the branch (before the update);
  *   `updatedStack`: the same after the update (what a merged pull request puts on the branch);
@@ -192,12 +194,17 @@ export async function updateModules(site, { tmpPath, systemHugo = false }) {
     }
   }
 
-  const beforePath = await buildBefore(hugo, { tmpPath, moduleFiles, gitEnv });
+  // Same Dart Sass as production too: Hugo compiles Sass with the sass of the PATH
+  const sassDir = await resolveDartSass(toolchain.sass);
+  if (sassDir) logger.info(`Using Dart Sass ${toolchain.sass} (netlify.toml)`);
+  const buildEnv = sassDir ? { PATH: [sassDir, process.env.PATH].filter(Boolean).join(path.delimiter) } : {};
+
+  const beforePath = await buildBefore(hugo, { tmpPath, moduleFiles, gitEnv, buildEnv });
 
   // The build runs PostCSS & co. (third-party code): no secrets either
   logger.info("Building the site…");
   try {
-    await run(hugo.bin, ["--gc", "--minify"], { cwd: tmpPath, env: safeEnv(), stream: true });
+    await run(hugo.bin, ["--gc", "--minify"], { cwd: tmpPath, env: safeEnv(buildEnv), stream: true });
   } catch (err) {
     // The report of the failed run still shows the versions, and the likely cause
     throw Object.assign(new Error(hugoMismatch ? `${err.message} (site ${hugoMismatch})` : err.message), {

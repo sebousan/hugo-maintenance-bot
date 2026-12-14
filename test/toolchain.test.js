@@ -9,23 +9,25 @@ describe("parseNetlifyVersions", () => {
   command = "yarn build"
 
 [build.environment]
-  HUGO_VERSION = "0.146.4"
+  DART_SASS_VERSION = "1.109.0"
   GO_VERSION = "1.24.2"
+  HUGO_VERSION = "0.146.4"
 
 [context.deploy-preview.environment]
   HUGO_VERSION = "0.170.0"
 `;
-    assert.deepEqual(parseNetlifyVersions(toml), { hugo: "0.146.4", go: "1.24.2" });
+    assert.deepEqual(parseNetlifyVersions(toml), { hugo: "0.146.4", go: "1.24.2", sass: "1.109.0" });
   });
 
   it("falls back on another section, strips a leading v and handles single quotes", () => {
     const toml = `[context.production.environment]\nHUGO_VERSION = 'v0.158.0'\n`;
-    assert.deepEqual(parseNetlifyVersions(toml), { hugo: "0.158.0", go: null });
+    assert.deepEqual(parseNetlifyVersions(toml), { hugo: "0.158.0", go: null, sass: null });
   });
 
   it("returns nulls without netlify.toml or pinned versions", () => {
-    assert.deepEqual(parseNetlifyVersions(""), { hugo: null, go: null });
-    assert.deepEqual(parseNetlifyVersions('HUGO_VERSION = "latest"'), { hugo: null, go: null });
+    const none = { hugo: null, go: null, sass: null };
+    assert.deepEqual(parseNetlifyVersions(""), none);
+    assert.deepEqual(parseNetlifyVersions('HUGO_VERSION = "latest"'), none);
   });
 });
 

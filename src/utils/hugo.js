@@ -1,11 +1,8 @@
 // utils/hugo.js
-import { createHash } from "node:crypto";
-import { createWriteStream } from "node:fs";
 import { chmod, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { Readable, Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { CACHE_DIR } from "../config.js";
+import { download, get } from "./download.js";
 import { run } from "./exec.js";
 import { pathExists } from "./file.js";
 import { logger } from "./logger.js";
@@ -13,7 +10,6 @@ import { localHugoVersion } from "./toolchain.js";
 
 const RELEASES_URL = "https://github.com/gohugoio/hugo/releases/download";
 const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
-const DOWNLOAD_TIMEOUT = 5 * 60_000;
 
 /**
  * Release archives of a Hugo version for a platform, best first (extended edition first)
@@ -47,36 +43,6 @@ export function parseChecksums(text) {
     if (match) checksums.set(match[2], match[1].toLowerCase());
   }
   return checksums;
-}
-
-/**
- * GET a URL (GitHub release files are public: no token is sent)
- * @param {string} url
- * @returns {Promise<Response>}
- */
-async function get(url) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT) });
-  if (!response.ok) throw new Error(`GET ${url}: HTTP ${response.status}`);
-  return response;
-}
-
-/**
- * Downloads a file, hashing it on the fly
- * @param {string} url
- * @param {string} filePath
- * @returns {Promise<string>} SHA-256 (hex)
- */
-async function download(url, filePath) {
-  const response = await get(url);
-  const hash = createHash("sha256");
-  const hasher = new Transform({
-    transform(chunk, _encoding, callback) {
-      hash.update(chunk);
-      callback(null, chunk);
-    },
-  });
-  await pipeline(Readable.fromWeb(response.body), hasher, createWriteStream(filePath));
-  return hash.digest("hex");
 }
 
 /**

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.0
+
+### Features
+
+- Each site is built with the Dart Sass version it is deployed with: `DART_SASS_VERSION` of its
+  `netlify.toml`. Hugo compiles Sass with the `sass` of the PATH, and recent Hugo versions need it: without
+  it, the build of a site on Hugo 0.172 failed ("no Dart Sass binary found in $PATH"). That version is
+  downloaded once from the Dart Sass GitHub releases, checked against the SHA-256 GitHub records for it, and
+  cached in `<cache>/dart-sass/<version>/`. Without a pinned version, or if the download fails, the builds
+  use the `sass` of the PATH, if any.
+
 ## 2.2.0
 
 ### Features
