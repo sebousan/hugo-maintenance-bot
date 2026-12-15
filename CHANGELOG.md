@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.1
+
+### Fixes
+
+- The visual comparison tolerates up to 1 % of different pixels (it was 0.5 %) before flagging a page.
+  Pages with rendering noise (images, carousels, anti-aliasing) went over 0.5 % without any real
+  regression, and failed the update for nothing.
+
 ## 2.3.0
 
 ### Features

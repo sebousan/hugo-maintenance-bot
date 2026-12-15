@@ -23,8 +23,8 @@ describe("compareImages", () => {
   });
 
   it("flags differences above the threshold", () => {
-    const result = compareImages(png(100, 100), png(100, 100, { x: 0, y: 0, w: 10, h: 10 }));
-    assert.equal(result.diffPercent, 1);
+    const result = compareImages(png(100, 100), png(100, 100, { x: 0, y: 0, w: 20, h: 20 }));
+    assert.equal(result.diffPercent, 4);
     assert.equal(result.hasProblem, true);
   });
 

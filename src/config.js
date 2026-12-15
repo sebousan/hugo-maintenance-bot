@@ -25,7 +25,7 @@ export const DEVICES = Object.freeze({
 /** Visual comparison tolerances */
 export const COMPARE = Object.freeze({
   /** Share of different pixels (in %) above which a page is flagged */
-  DIFF_THRESHOLD_PERCENT: 0.5,
+  DIFF_THRESHOLD_PERCENT: 1,
   /** Per-pixel colour tolerance given to pixelmatch (0–1) */
   PIXEL_THRESHOLD: 0.1,
 });
