@@ -10,7 +10,7 @@ const STATUSES = {
   Error: { icon: "💥", label: "Maintenance failed" },
   // Follow-up of the pull request of a failed update (see syncPullRequests)
   Fixed: { icon: "✅", label: "Visual differences reviewed: pull request merged" },
-  Closed: { icon: "🚫", label: "Pull request closed without merging: modules not updated" },
+  Closed: { icon: "🚫", label: "Pull request closed without merging: updates not applied" },
 };
 
 /** Statuses notified in green */
@@ -33,6 +33,7 @@ const truncate = (text, max = MAX_FIELD_LENGTH) => (text.length > max ? `${text.
  * @param {Array<{ text: string }>} [params.interactionAlerts] - Alerts of the checks' audits (e.g. a form endpoint down)
  * @param {Array<string>} [params.unavailablePages] - Pages captured neither before nor after
  * @param {Array<Object>} [params.updatedModules] - Updated Hugo modules (with `breaking`, see collectModuleChanges)
+ * @param {Object|null} [params.packages] - Updated Node packages (see updatePackages)
  * @param {string} [params.error] - Error message when status is "Error"
  * @returns {{ title: string, isFail: boolean, fields: Array<{ name: string, value: string }> }}
  */
@@ -47,6 +48,7 @@ export function buildNotificationPayload({
   interactionAlerts = [],
   unavailablePages = [],
   updatedModules = [],
+  packages = null,
   error,
 }) {
   const { icon, label } = STATUSES[status] ?? STATUSES.Error;
@@ -62,6 +64,14 @@ export function buildNotificationPayload({
     const modules = updatedModules.map((m) => `${m.path}: ${m.before ?? "∅"} → ${m.after ?? "∅"}`).join("\n");
     fields.push({ name: "Updated modules", value: truncate(modules) });
   }
+
+  if (packages?.updated?.length > 0) {
+    const list = packages.updated.map((p) => `${p.name}: ${p.before ?? "∅"} → ${p.after ?? "∅"}`).join("\n");
+    fields.push({ name: "Updated packages", value: truncate(list) });
+  } else if (packages?.changed) {
+    fields.push({ name: "Updated packages", value: "Indirect dependencies only" });
+  }
+  if (packages?.error) fields.push({ name: "⚠️ Packages not updated", value: truncate(redact(packages.error)) });
 
   const breaking = updatedModules.filter((m) => m.breaking?.length);
   if (breaking.length > 0) {
@@ -94,7 +104,7 @@ export function buildNotificationPayload({
   if (site.website?.url) fields.push({ name: "Website", value: site.website.url });
 
   return {
-    title: truncate(`${icon} ${site.title} — Hugo modules update`, 250),
+    title: truncate(`${icon} ${site.title} — maintenance update`, 250),
     isFail: !SUCCESSES.has(status) || (Boolean(prUrl) && !merged),
     fields,
   };

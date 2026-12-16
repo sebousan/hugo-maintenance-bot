@@ -9,7 +9,7 @@ import { writePullRequestsSummary, writeSummary } from "./utils/report/summary.j
 import { loadSites, selectSites } from "./utils/config/websites.js";
 
 /**
- * Runs the Hugo modules maintenance
+ * Runs the maintenance: Hugo modules and Node packages
  * @param {Object|string|null} [options] - Options, or the target alone (legacy signature)
  * @param {string|null} [options.target] - null = every site, a group (datas/<group>/) or a site name
  * @param {boolean} [options.dryRun] - No push, pull request, merge, maintenance commit or notification
@@ -64,7 +64,7 @@ export async function main(options = {}) {
       results.push(await processSite(site, { date, dryRun, systemHugo }));
     } catch (err) {
       logger.error(`${site.name}: ${err.message}`);
-      // Versions found before the failure (see updateModules), for the report
+      // Versions found before the failure (see processSite), for the report
       const { version = null, toolchain, stack } = err.report ?? {};
       const result = { site, status: "Error", version, error: err.message };
       results.push(result);

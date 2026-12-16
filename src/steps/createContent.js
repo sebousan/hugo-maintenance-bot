@@ -6,7 +6,7 @@ import { logger } from "../utils/logger.js";
 import { formatDate } from "../utils/report/markdownGenerator.js";
 import { contentDir } from "../utils/paths.js";
 
-/** Statuses of a run that updated modules (with screenshots and pull request) */
+/** Statuses of a run that updated modules or packages (with screenshots and pull request) */
 const UPDATE_STATUSES = new Set(["OK", "Fail"]);
 
 /**
@@ -38,7 +38,7 @@ async function reportPath(dir, date, status) {
  * @param {string|null} [options.version] - Hugolify major version
  * @param {string} options.report - Markdown body
  * @param {Object} [options.params] - Extra front matter read by the maintenance website
- *   (hugo, go, modules, pullRequest); empty values are left out
+ *   (hugo, go, modules, packages, pullRequest); empty values are left out
  * @returns {Promise<string>} Path of the report
  */
 export async function createContent(site, { date, status, version = null, report, params = {} }) {
@@ -51,7 +51,7 @@ export async function createContent(site, { date, status, version = null, report
   }
 
   const meta = {
-    title: `Module update (${formatDate(date, "en-US")})`,
+    title: `Update (${formatDate(date, "en-US")})`,
     date: new Date().toISOString(),
     status,
     ...(version && { version }),

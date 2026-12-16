@@ -9,6 +9,7 @@ An automated maintenance bot for Hugo websites.
 It handles:
 
 - Updating Hugo modules (and listing each module with its version before and after)
+- Updating Node packages within the ranges of `package.json` (listed the same way)
 - Taking screenshots (before/after)
 - Comparing screenshots (a page whose height changed or that could not be captured is flagged)
 - Creating Pull Requests with visual diffs
@@ -65,6 +66,21 @@ The builds get the Dart Sass version the site is deployed with: `DART_SASS_VERSI
 downloaded once from the Dart Sass GitHub releases, checked against the SHA-256 GitHub records for the
 archive, and cached in `~/.cache/hugo-maintenance-bot/dart-sass/<version>/`. Without a pinned version, or
 if the download fails, the builds use the `sass` of the PATH, if any. `--system-hugo` does not change it.
+
+### Node packages
+
+When the site has a `package.json`, the bot also updates its Node packages, as `yarn upgrade` after
+`hugo mod get -u` would by hand:
+
+1. It installs the locked versions: `yarn install`, `npm install` or `pnpm install` (see `packageManager`).
+2. It updates them within the ranges of the `package.json`: `yarn upgrade`, `npm update` or `pnpm update`.
+   A `^1.2.0` range never gets 2.0.0. The lock file changes (with pnpm, the lower bounds of the ranges too).
+
+An update of the packages alone opens a pull request, like an update of the modules. The "before" build
+uses the packages of the branch (its `node_modules` is kept aside), so the comparison shows what the
+packages changed too. The report lists each direct dependency whose version changed, before and after;
+indirect dependencies are only mentioned (lock file). When the install or the update fails, the packages
+are left as they were, the modules are updated anyway, and the report says why.
 
 ## Configuration
 
@@ -231,12 +247,13 @@ src/
 ├── steps/                 one step per file (update, screenshots, probe, compare, pull request…)
 ├── checks/                interaction checks, listed in checks/index.js
 └── utils/
-    ├── build/             build before the update, Node dependencies
+    ├── build/             build before the update
     ├── compare/           screenshots and probes comparison
     ├── config/            site configs: loading, validation
     ├── git/               git, GitHub, push
     ├── modules/           go.mod, release notes
     ├── notifiers/         Discord, Slack, HTTP
+    ├── packages/          Node packages: package manager, install and update, versions
     ├── report/            Markdown report, job summary, report front matter
     ├── toolchain/         Hugo, Dart Sass, versions of netlify.toml
     └── *.js               exec, file, logger, paths, static server, CI
@@ -249,14 +266,14 @@ For each site and run, the bot writes `content/websites/<name>/<YYYY-MM-DD>.md` 
 
 | Status | Meaning |
 | --- | --- |
-| `OK` | Modules updated, no visual difference: the pull request was merged |
-| `Fail` | Modules updated, visual differences: the pull request is left open |
-| `Unchanged` | No module to update |
+| `OK` | Modules or packages updated, no visual difference: the pull request was merged |
+| `Fail` | Modules or packages updated, visual differences: the pull request is left open |
+| `Unchanged` | No module or package to update |
 | `Pending` | Not updated: the pull request of a previous update is still open (merge or close it) |
 | `Error` | The run failed (clone, build…): the error is in the report |
 
 The "before" screenshots come from the branch built before the update, the same way as after it:
-the comparison shows what the modules changed, not the differences between production and a local
+the comparison shows what the modules and packages changed, not the differences between production and a local
 build (redirects, CDN, analytics…). When the branch does not build, the live site stands in.
 A page captured neither before nor after is not a difference but listed as "not checked"
 (probably missing: check `website.pages`).
@@ -268,6 +285,7 @@ Other front matter fields, when known: `version` (Hugolify major version, from `
 `theme` and `admin` (versions of `hugolify-theme` and `hugolify-admin` on the branch: after the update
 only when the pull request was merged), `css` (`DS` for `hugolify-theme-design-system`, `BS` for Bootstrap),
 `hugo` and `go` (versions pinned in the site's `netlify.toml`), `modules` (number of updated modules),
+`packages` (number of updated direct dependencies, when the site has a `package.json`),
 `breaking` (number of modules announcing a breaking change) and `pullRequest` (URL). The bot warns when the site is deployed with another Hugo minor version
 than the one it builds with.
 

@@ -2,7 +2,9 @@
 import { mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { buildSite } from "./steps/buildSite.js";
 import { cleanupTempDir } from "./steps/cleanupTempDir.js";
+import { cloneSite } from "./steps/cloneSite.js";
 import { commitMaintenance } from "./steps/commitMaintenance.js";
 import { compareInteractions } from "./steps/compareInteractions.js";
 import { compareScreenshots } from "./steps/compareScreenshots.js";
@@ -15,10 +17,12 @@ import { mergePullRequest } from "./steps/mergePullRequest.js";
 import { probePages } from "./steps/probePages.js";
 import { recordTrace } from "./steps/recordTrace.js";
 import { updateModules } from "./steps/updateModules.js";
+import { updatePackages } from "./steps/updatePackages.js";
 import { summarizeStderr } from "./utils/exec.js";
 import { getOctokit } from "./utils/git/github.js";
 import { logger } from "./utils/logger.js";
 import { generateFullReport } from "./utils/report/markdownGenerator.js";
+import { updateSubject } from "./utils/report/subject.js";
 import { notify } from "./utils/notifiers/index.js";
 import { collectModuleChanges } from "./utils/modules/releaseNotes.js";
 import { startStaticServer } from "./utils/staticServer.js";
@@ -79,31 +83,42 @@ async function postponeIfPending(site, { date, dryRun }) {
  * Runs the whole maintenance of one site
  * @param {Object} site - Normalized site config
  * @param {{ date: string, dryRun?: boolean, systemHugo?: boolean }} options
- * @returns {Promise<Object>} Result: { site, status, version, updatedModules, diffPages, prUrl, merged }
+ * @returns {Promise<Object>} Result: { site, status, version, updatedModules, packages, diffPages, prUrl, merged }
  */
 export async function processSite(site, { date, dryRun = false, systemHugo = false }) {
   const pending = await postponeIfPending(site, { date, dryRun });
   if (pending) return pending;
 
   const tmpPath = await mkdtemp(path.join(os.tmpdir(), `${site.name}-${Date.now()}-`));
+  // Versions found so far: the report of a failed run still shows them (see index.js)
+  const known = {};
 
   try {
-    // 1. Clone, update the modules, build
-    const updated = await updateModules(site, { tmpPath, systemHugo });
-    const { hasChanges, publicPath, beforePath, version, toolchain, stack, updatedStack } = updated;
+    // 1. Clone, update the modules and the packages
+    const { hugo, toolchain, hugoMismatch } = await cloneSite(site, { tmpPath, systemHugo });
+    known.toolchain = toolchain;
+    const modules = await updateModules(hugo, { tmpPath });
+    const { version, stack, updatedStack } = modules;
+    Object.assign(known, { version, stack });
     checkVersion(site, version);
-    if (!hasChanges) {
-      const result = { site, status: "Unchanged", version, updatedModules: updated.updatedModules };
+    const { packages, branchFiles, branchNodeModules } = await updatePackages(site, { tmpPath });
+
+    if (modules.updatedModules.length === 0 && !packages.changed) {
+      const result = { site, status: "Unchanged", version, updatedModules: [], packages };
       await recordTrace({ ...result, toolchain, stack }, { date, dryRun }); // every run leaves a trace, even without update
       return result;
     }
 
+    // Build the branch as it was, then updated
+    const branch = { files: { ...modules.branchFiles, ...branchFiles }, nodeModules: branchNodeModules };
+    const { publicPath, beforePath } = await buildSite(hugo, { tmpPath, toolchain, hugoMismatch, branch });
+
     // Links to the changes of each module, breaking changes announced by their release notes
     const octokit = process.env.GH_TOKEN ? getOctokit() : null;
-    const updatedModules = await collectModuleChanges(updated.updatedModules, { octokit });
+    const updatedModules = await collectModuleChanges(modules.updatedModules, { octokit });
 
     // 2–3. Screenshots before and after the update, both from local builds: only the modules
-    // differ. The live site stands in for "before" when the branch did not build.
+    // and packages differ. The live site stands in for "before" when the branch did not build.
     if (beforePath) await screenshotLocalBuild(site, date, beforePath, "before");
     else {
       await createScreenshots(site, { type: "before", date, baseUrl: site.website.url });
@@ -122,7 +137,7 @@ export async function processSite(site, { date, dryRun = false, systemHugo = fal
       before,
       interactions,
     };
-    const reportParams = { site, date, comparison, updatedModules, version };
+    const reportParams = { site, date, comparison, updatedModules, packages, version };
 
     // 5–6. Branch, pull request, merge when there is no visual difference
     let pr = null;
@@ -130,9 +145,10 @@ export async function processSite(site, { date, dryRun = false, systemHugo = fal
     if (dryRun) {
       logger.info("Dry run: no branch, pull request or merge.");
     } else {
-      const branchName = await createBranch(site, { tmpPath, date });
+      const subject = updateSubject(updatedModules, packages);
+      const branchName = await createBranch(site, { tmpPath, date, subject });
       const body = generateFullReport({ ...reportParams, includeScreenshots: false });
-      pr = await createPullRequest(site, { date, branchName, body });
+      pr = await createPullRequest(site, { date, branchName, body, subject });
       if (comparison.status === "OK") {
         ({ merged } = await mergePullRequest(site, { prNumber: pr.number, branchName }));
       }
@@ -145,6 +161,7 @@ export async function processSite(site, { date, dryRun = false, systemHugo = fal
       hugo: toolchain.hugo,
       go: toolchain.go,
       modules: updatedModules.length,
+      packages: packages.manager ? packages.updated.length : null, // direct dependencies
       breaking: updatedModules.filter((module) => module.breaking).length || null, // modules announcing one
       pullRequest: pr?.url,
     };
@@ -155,6 +172,7 @@ export async function processSite(site, { date, dryRun = false, systemHugo = fal
       status: comparison.status,
       version,
       updatedModules,
+      packages,
       diffPages: comparison.diffPages,
       interactionProblems: interactions.problems,
       interactionAlerts: interactions.alerts,
@@ -176,6 +194,9 @@ export async function processSite(site, { date, dryRun = false, systemHugo = fal
     }
 
     return result;
+  } catch (err) {
+    if (err instanceof Error) err.report ??= known;
+    throw err;
   } finally {
     // 7. Clean, whatever happened
     await cleanupTempDir(tmpPath);

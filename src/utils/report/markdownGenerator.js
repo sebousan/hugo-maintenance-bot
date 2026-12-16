@@ -1,6 +1,7 @@
 // utils/report/markdownGenerator.js
 import { CHECKS } from "../../checks/index.js";
 import { SCREENSHOTS_URL } from "../../config.js";
+import { LOCK_FILES } from "../packages/manager.js";
 import { screenshotUrl } from "../paths.js";
 
 /** GitHub refuses pull request bodies over 65,536 characters */
@@ -166,6 +167,30 @@ export function generateModulesSection(updatedModules = []) {
 }
 
 /**
+ * Generates the updated packages section: one row per direct dependency whose version
+ * changed, linked to npm (empty when the site has no package.json)
+ * @param {{ manager: string|null, updated: Array<{ name: string, before: string|null, after: string|null }>,
+ *   changed: boolean, error: string|null }|null} [packages] - See updatePackages
+ * @returns {string}
+ */
+export function generatePackagesSection(packages = null) {
+  if (!packages?.manager) return "";
+
+  const lines = ["## Updated packages", ""];
+  if (packages.error) lines.push(`⚠️ Not updated: ${packages.error}`);
+  else if (packages.updated.length > 0) {
+    lines.push("| Package | Before | After |", "| --- | --- | --- |");
+    for (const { name, before, after } of packages.updated) {
+      lines.push(`| [\`${name}\`](https://www.npmjs.com/package/${name}) | ${before ?? "—"} | ${after ?? "—"} |`);
+    }
+  } else if (packages.changed) {
+    lines.push(`Indirect dependencies only (\`${LOCK_FILES[packages.manager]}\`).`);
+  } else lines.push("No packages updated.");
+
+  return `${lines.join("\n")}\n`;
+}
+
+/**
  * Generates the section of the breaking changes announced by the release notes
  * of the updated modules (empty when none)
  * @param {Array<{ path: string, breaking?: Array<{ tag: string, url: string, lines: string[] }> }>} [updatedModules]
@@ -240,7 +265,7 @@ export function generateScreenshotsSection(site, date) {
 }
 
 /**
- * Generates the short report of a run without module update, or that failed:
+ * Generates the short report of a run without update, or that failed:
  * every run leaves a trace on the maintenance website
  * @param {Object} params
  * @param {Object} params.site - Normalized site config
@@ -249,9 +274,10 @@ export function generateScreenshotsSection(site, date) {
  * @param {string|null} [params.version] - Hugolify major version
  * @param {string} [params.error] - Error message (already redacted)
  * @param {string|null} [params.prUrl] - Pending: the pull request still open
+ * @param {{ error: string|null }|null} [params.packages] - Unchanged: see updatePackages
  * @returns {string}
  */
-export function generateTraceReport({ site, date, status, version = null, error, prUrl = null }) {
+export function generateTraceReport({ site, date, status, version = null, error, prUrl = null, packages = null }) {
   const lines = ["## Status", ""];
   if (status === "Error") {
     lines.push("💥 Error", "", "```text", error ?? "Unknown error", "```");
@@ -259,10 +285,12 @@ export function generateTraceReport({ site, date, status, version = null, error,
     lines.push(
       `⏳ Update postponed: the pull request of a previous update is still open${prUrl ? ` (${prUrl})` : ""}.`,
       "",
-      "Merge or close it: the next run updates the modules again."
+      "Merge or close it: the next run updates the modules and packages again."
     );
+  } else if (packages?.error) {
+    lines.push("⏭️ No module update", "", `⚠️ Packages not updated: ${packages.error}`);
   } else {
-    lines.push("⏭️ No module update: the site is up to date");
+    lines.push("⏭️ No module or package update: the site is up to date");
   }
   if (version) lines.push("", `Hugolify: **${version}**`);
 
@@ -276,6 +304,7 @@ export function generateTraceReport({ site, date, status, version = null, error,
  * @param {string} params.date - YYYY-MM-DD
  * @param {Object} params.comparison - Result of compareScreenshots
  * @param {Array} [params.updatedModules]
+ * @param {Object|null} [params.packages] - See updatePackages
  * @param {string|null} [params.version] - Hugolify major version
  * @param {string|null} [params.prUrl]
  * @param {boolean} [params.merged]
@@ -287,6 +316,7 @@ export function generateFullReport({
   date,
   comparison,
   updatedModules = [],
+  packages = null,
   version = null,
   prUrl = null,
   merged = false,
@@ -298,6 +328,7 @@ export function generateFullReport({
     generateInteractionsSection({ site, date, comparison, includeImages: includeScreenshots }),
     generateUnavailableSection(site, comparison.unavailablePages),
     generateModulesSection(updatedModules),
+    generatePackagesSection(packages),
     generateBreakingSection(updatedModules),
     generatePrSection(prUrl, merged),
     includeScreenshots ? generateScreenshotsSection(site, date) : "",

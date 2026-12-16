@@ -1,5 +1,41 @@
 # Changelog
 
+## 2.5.0
+
+### Features
+
+- **Node packages updated** too, when the site has a `package.json`: after the locked install, `yarn upgrade`,
+  `npm update` or `pnpm update`, within the ranges of the `package.json` (never a new major version of a
+  `^` range). The report, the pull request and the notification list each direct dependency whose version
+  changed, before and after (linked to npm), like the modules; a change of indirect dependencies only is
+  mentioned. New front matter field `packages`: number of updated direct dependencies.
+- An update of the packages alone opens a pull request, like one of the modules. The commit and the pull
+  request are named after what changed: "chore: update Hugo modules and packages (date)".
+- The "before" build uses the packages of the branch: its `node_modules` is kept aside before the update,
+  so that the comparison shows what the packages changed too.
+
+### Fixes
+
+- A lock file rewritten by the install (out of sync with the `package.json`) was committed in the pull
+  request without being reported. It is now part of the reported update of the packages, or put back
+  when that update fails.
+- The report of a failed run shows the versions found before the failure, whatever the step that failed
+  (only a failed build did).
+
+### Changes
+
+- A failed install or update of the packages leaves them as they were: the modules are updated anyway,
+  and the report says why.
+- Every site with a `package.json` installs its dependencies, even without module update: finding the
+  package updates needs it, runs are a bit longer.
+- Titles: report "Update (date)" (was "Module update"), notification "… — maintenance update", job
+  summary "Hugo maintenance — date".
+
+### Refactoring
+
+- `updateModules.js` split into steps: `cloneSite`, `updateModules`, `updatePackages`, `buildSite`.
+  Node packages in `utils/packages/` (`utils/build/dependencies.js` removed).
+
 ## 2.4.0
 
 ### Features

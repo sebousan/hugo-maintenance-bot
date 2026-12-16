@@ -31,7 +31,7 @@ describe("createContent", () => {
     const trace = await readFile(file, "utf8");
     assert.match(trace, /^status: Unchanged$/m);
     assert.match(trace, /^version: v2$/m);
-    assert.match(trace, /No module update/);
+    assert.match(trace, /No module or package update/);
   });
 
   it("lets an update report replace a trace of the same day, with its extra front matter", async () => {

@@ -80,7 +80,7 @@ export async function writeSummary(results, date) {
   });
 
   const markdown = [
-    `## Hugo modules maintenance — ${date}`,
+    `## Hugo maintenance — ${date}`,
     "",
     "| Site | Group | Hugolify | Status | Pull request | Details |",
     "| --- | --- | --- | --- | --- | --- |",

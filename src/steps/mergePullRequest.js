@@ -55,7 +55,7 @@ export async function mergePullRequest(site, { prNumber, branchName, mergeMethod
       ...params,
       merge_method: mergeMethod,
       commit_title: `chore: merge ${branchName} updates`,
-      commit_message: `Automated merge of Hugo modules updates from ${branchName}`,
+      commit_message: `Automated merge of the maintenance updates from ${branchName}`,
     });
     logger.success(`PR #${prNumber} merged (${mergeMethod})`);
 
