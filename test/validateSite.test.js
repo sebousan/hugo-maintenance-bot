@@ -4,11 +4,11 @@ import { normalizeSite } from "../src/utils/config/validateSite.js";
 
 const source = { group: "subscribers", file: "datas/subscribers/site.yml" };
 const valid = () => ({
-  name: "miriamlasserre",
-  title: "Miriam Lasserre",
+  name: "example",
+  title: "Example",
   version: "v1",
-  repository: { repo: "sebousan/miriamlasserre" },
-  website: { url: "https://www.miriamlasserre.com", pages: ["/", "/services/"] },
+  repository: { repo: "owner/example" },
+  website: { url: "https://www.example.com", pages: ["/", "/services/"] },
   screenshots: ["mobile", "laptop"],
 });
 
@@ -21,7 +21,7 @@ describe("normalizeSite", () => {
   it("fills in defaults", () => {
     const site = normalizeSite({ ...valid(), screenshots: undefined, title: undefined }, source);
     assert.equal(site.group, "subscribers");
-    assert.equal(site.title, "miriamlasserre");
+    assert.equal(site.title, "example");
     assert.equal(site.repository.branch, "main");
     assert.equal(site.repository.provider, "github");
     assert.deepEqual(site.screenshots, ["mobile", "tablet", "laptop"]);

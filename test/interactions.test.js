@@ -58,7 +58,7 @@ describe("compareProbes", () => {
 });
 
 describe("interactions report and notification", () => {
-  const site = { name: "jeantet", title: "Jeantet", website: { pages: ["/"] }, screenshots: ["mobile"] };
+  const site = { name: "acme", title: "Acme", website: { pages: ["/"] }, screenshots: ["mobile"] };
   const interactions = {
     checked: true,
     problems: [
@@ -81,7 +81,7 @@ describe("interactions report and notification", () => {
     assert.match(section, /❌ Regressions/);
     assert.match(section, /menu « main-menu » — does not open any more/);
     assert.match(section, /new JavaScript error — TypeError: boom/);
-    assert.match(section, /\/images\/screenshots\/jeantet\/2026-12-15\/after\/home_mobile_menu-0\.png/);
+    assert.match(section, /\/images\/screenshots\/acme\/2026-12-15\/after\/home_mobile_menu-0\.png/);
     assert.match(section, /### Forms/);
     assert.match(section, /\| \/ \| newsletter \| Brevo \| ⚠️ endpoint answers HTTP 404 \|/);
   });

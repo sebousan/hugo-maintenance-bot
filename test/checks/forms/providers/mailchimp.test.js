@@ -30,7 +30,7 @@ describe("providers/mailchimp", () => {
   });
 
   describe("audience, with the Mailchimp API", () => {
-    const site = { name: "le52-avocats", website: { url: "https://www.example.com/" } };
+    const site = { name: "my-site", website: { url: "https://www.example.com/" } };
     const forms = [
       { key: "a", action, pageUrl: ctx.pageUrl },
       { key: "b", action, pageUrl: ctx.pageUrl },
@@ -46,7 +46,7 @@ describe("providers/mailchimp", () => {
         calls.push({ url, auth: options.headers.Authorization, method: options.method });
         return { ok: true, status: 200, json: async () => ({ id: "1ab3dc8109", name: "Newsletter" }) };
       };
-      const env = { MAILCHIMP_API_KEY_LE52_AVOCATS: "abc123-us21", MAILCHIMP_API_KEY: "other-us1" };
+      const env = { MAILCHIMP_API_KEY_MY_SITE: "abc123-us21", MAILCHIMP_API_KEY: "other-us1" };
       const findings = await mailchimp.audit(forms, site, { env, fetchImpl });
       assert.deepEqual(calls, [{ url: "https://us21.api.mailchimp.com/3.0/lists/1ab3dc8109?fields=id,name", auth: "Bearer abc123-us21", method: undefined }]);
       assert.deepEqual(findings.map((f) => `${f.ok} ${f.text}`), ['true audience "Newsletter" exists', 'true audience "Newsletter" exists']);

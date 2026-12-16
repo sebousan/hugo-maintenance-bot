@@ -4,7 +4,7 @@
 export const SECRET_ENV_PATTERN = /TOKEN|SECRET|PASSWORD|WEBHOOK|API_KEY|PRIVATE_KEY|^SMTP_|^GIT_CONFIG_/i;
 
 /**
- * Suffix of the per-site secrets: the site name in upper case ("le52-avocats" → "LE52_AVOCATS")
+ * Suffix of the per-site secrets: the site name in upper case ("my-site" → "MY_SITE")
  * @param {Object} site
  * @returns {string}
  */

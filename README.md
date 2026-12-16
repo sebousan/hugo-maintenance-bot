@@ -183,11 +183,11 @@ Every secret below is optional: without it, its step is skipped (and logged). Th
 | `GH_TOKEN` | Clone the sites, open and merge the pull requests, push the reports | GitHub: Settings › Developer settings › Personal access tokens |
 | `DISCORD_WEBHOOK_URL` | Notifications | Discord: channel settings › Integrations › Webhooks |
 | `NETLIFY_AUTH_TOKEN` | Netlify Forms registered, for the sites of **your** Netlify account | Netlify: User settings › Applications › Personal access tokens › New access token ([link](https://app.netlify.com/user/applications#personal-access-tokens)) |
-| `NETLIFY_AUTH_TOKEN_<SITE>` | The same, for a site on the **client's** Netlify account (e.g. `NETLIFY_AUTH_TOKEN_JEANTET`) | The same page, from an account of the client's Netlify team |
+| `NETLIFY_AUTH_TOKEN_<SITE>` | The same, for a site on the **client's** Netlify account (e.g. `NETLIFY_AUTH_TOKEN_ACME`) | The same page, from an account of the client's Netlify team |
 | `MAILCHIMP_API_KEY` / `MAILCHIMP_API_KEY_<SITE>` | Audience of the Mailchimp forms | Mailchimp: profile icon › Profile › Extras › API keys › Create A Key. The key ends with its data center (`…-us21`): keep it. New keys expire after one year |
 
-`<SITE>` is the `name` of the site config in upper case, other characters as `_`: `jeantet` → `JEANTET`,
-`le52-avocats` → `LE52_AVOCATS`. The secret of the site wins over the shared one.
+`<SITE>` is the `name` of the site config in upper case, other characters as `_`: `acme` → `ACME`,
+`my-site` → `MY_SITE`. The secret of the site wins over the shared one.
 
 **Where to put them**
 
@@ -201,7 +201,7 @@ Every secret below is optional: without it, its step is skipped (and logged). Th
           env:
             # …
             NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-            NETLIFY_AUTH_TOKEN_JEANTET: ${{ secrets.NETLIFY_AUTH_TOKEN_JEANTET }}
+            NETLIFY_AUTH_TOKEN_ACME: ${{ secrets.NETLIFY_AUTH_TOKEN_ACME }}
             MAILCHIMP_API_KEY: ${{ secrets.MAILCHIMP_API_KEY }}
   ```
 

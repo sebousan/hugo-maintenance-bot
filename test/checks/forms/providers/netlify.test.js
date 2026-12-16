@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { netlify, readFormTags } from "../../../../src/checks/forms/providers/netlify.js";
 
-const site = { name: "jeantet", website: { url: "https://www.example.com/" } };
+const site = { name: "acme", website: { url: "https://www.example.com/" } };
 const html = {
   "https://www.example.com/contact/": '<form name="contact" method="post"><input type="hidden" name="form-name" value="contact"></form>',
   "https://www.example.com/devis/": "<form name=quote method=post data-netlify=true></form><form name=other></form>",
@@ -78,7 +78,7 @@ describe("providers/netlify", () => {
 
     it("uses the token of the site first, finds the project from website.url, with GET requests only", async () => {
       const calls = [];
-      const env = { NETLIFY_AUTH_TOKEN: "shared", NETLIFY_AUTH_TOKEN_JEANTET: "client" };
+      const env = { NETLIFY_AUTH_TOKEN: "shared", NETLIFY_AUTH_TOKEN_ACME: "client" };
       const findings = await netlify.audit(named, site, { fetchImpl: api([{ name: "contact", fields: [{ name: "email" }] }], calls), env });
       assert.deepEqual(findings.map((f) => `${f.ok} ${f.text}`), ["true processed by Netlify in production", "true registered in Netlify, same fields"]);
       assert.ok(calls.slice(1).every((call) => call.auth === "Bearer client" && call.method === undefined));

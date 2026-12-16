@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { generateFullReport } from "../src/utils/report/markdownGenerator.js";
 
 const site = {
-  name: "bluemaxmedia",
+  name: "example-site",
   locale: "fr-FR",
   website: { pages: ["/", "/works/"] },
   screenshots: ["mobile", "laptop"],
