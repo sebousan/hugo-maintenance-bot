@@ -1,7 +1,7 @@
-// utils/compareImages.js
+// utils/compare/compareImages.js
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
-import { COMPARE } from "../config.js";
+import { COMPARE } from "../../config.js";
 
 /** Colour filling the missing area of the smaller image: always counted as different */
 const PAD_COLOR = [255, 0, 255, 255];

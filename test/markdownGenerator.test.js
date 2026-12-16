@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { generateFullReport } from "../src/utils/markdownGenerator.js";
+import { generateFullReport } from "../src/utils/report/markdownGenerator.js";
 
 const site = {
   name: "bluemaxmedia",

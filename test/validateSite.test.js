@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { normalizeSite } from "../src/utils/validateSite.js";
+import { normalizeSite } from "../src/utils/config/validateSite.js";
 
 const source = { group: "subscribers", file: "datas/subscribers/site.yml" };
 const valid = () => ({
@@ -13,6 +13,11 @@ const valid = () => ({
 });
 
 describe("normalizeSite", () => {
+  it("accepts an optional netlify.siteId, and rejects one that could break the API URL", () => {
+    assert.equal(normalizeSite({ ...valid(), netlify: { siteId: "3f6c1b2a-1d2e-4f5a-9b8c-0d1e2f3a4b5c" } }, source).netlify.siteId, "3f6c1b2a-1d2e-4f5a-9b8c-0d1e2f3a4b5c");
+    assert.throws(() => normalizeSite({ ...valid(), netlify: { siteId: "../forms?x=1" } }, source), /netlify\.siteId/);
+  });
+
   it("fills in defaults", () => {
     const site = normalizeSite({ ...valid(), screenshots: undefined, title: undefined }, source);
     assert.equal(site.group, "subscribers");

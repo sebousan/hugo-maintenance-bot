@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { run, safeEnv, summarizeStderr } from "../src/utils/exec.js";
-import { gitAuthEnv } from "../src/utils/git.js";
+import { gitAuthEnv } from "../src/utils/git/git.js";
 import { redact } from "../src/utils/logger.js";
 
 const TOKEN = "fake-token-for-tests-0123456789";

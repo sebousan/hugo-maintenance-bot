@@ -1,4 +1,4 @@
-// utils/github.js
+// utils/git/github.js
 import { Octokit } from "@octokit/rest";
 
 let octokit;

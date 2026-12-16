@@ -1,6 +1,6 @@
 // steps/recordTrace.js
 import { logger, redact } from "../utils/logger.js";
-import { generateTraceReport } from "../utils/markdownGenerator.js";
+import { generateTraceReport } from "../utils/report/markdownGenerator.js";
 import { commitMaintenance } from "./commitMaintenance.js";
 import { createContent } from "./createContent.js";
 

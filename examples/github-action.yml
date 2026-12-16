@@ -53,5 +53,9 @@ jobs:
           GIT_USER_EMAIL: bot@domain.com
           GIT_USER_NAME: '[Bot] Maintenance'
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          # Optional API checks of the forms (see README, Secrets): skipped when empty
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          # NETLIFY_AUTH_TOKEN_<SITE>: ${{ secrets.NETLIFY_AUTH_TOKEN_<SITE> }}
+          MAILCHIMP_API_KEY: ${{ secrets.MAILCHIMP_API_KEY }}
           FORCE_COLOR: '1'
         run: yarn start ${TARGET:+"$TARGET"}

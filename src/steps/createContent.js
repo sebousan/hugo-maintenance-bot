@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { frontMatter, pathExists, writeFile } from "../utils/file.js";
 import { logger } from "../utils/logger.js";
-import { formatDate } from "../utils/markdownGenerator.js";
+import { formatDate } from "../utils/report/markdownGenerator.js";
 import { contentDir } from "../utils/paths.js";
 
 /** Statuses of a run that updated modules (with screenshots and pull request) */

@@ -6,7 +6,7 @@ import {
   compareVersions,
   githubModule,
   versionRef,
-} from "../src/utils/releaseNotes.js";
+} from "../src/utils/modules/releaseNotes.js";
 
 /** GitHub client listing releases per "owner/repo", counting the calls */
 function fakeOctokit(releases) {

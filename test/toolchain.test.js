@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { differentMinor, parseNetlifyVersions } from "../src/utils/toolchain.js";
+import { differentMinor, parseNetlifyVersions } from "../src/utils/toolchain/toolchain.js";
 
 describe("parseNetlifyVersions", () => {
   it("reads the versions of [build.environment]", () => {

@@ -1,6 +1,6 @@
 // steps/findOpenPullRequest.js
 import { BRANCH_PREFIX } from "../config.js";
-import { getOctokit, splitRepo } from "../utils/github.js";
+import { getOctokit, splitRepo } from "../utils/git/github.js";
 import { logger } from "../utils/logger.js";
 
 /**

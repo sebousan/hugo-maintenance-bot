@@ -92,10 +92,156 @@ screenshots:             # default: all of them
   - mobile
   - tablet
   - laptop
+netlify:                 # optional: only when the Netlify project is not found from website.url
+  siteId: 3f6c1b2a-…
 ```
 
 Configs are validated before anything runs: values end up in paths, git arguments and URLs.
 An invalid config is reported and skipped; the other sites are still processed.
+
+## Interactions
+
+Screenshots are taken with closed menus and disabled clicks: they cannot see a menu that no longer opens.
+So, before and after the update, on every page and device of the site config, the bot also runs
+**checks** in a browser. Each check lives in its own file of `src/checks/`, listed in `src/checks/index.js`:
+
+| Check | File | Regression (fails the update) | Audit (alert only) |
+| --- | --- | --- | --- |
+| Menus | `menus.js` | A menu (`aria-expanded` in the header or the navigation) that opened before no longer opens. Its screenshot, opened, is in the report | — |
+| JavaScript errors | `jsErrors.js` | An error that appears with the update. Not compared when "before" is the live site | — |
+| Files | `assets.js` | A file of the site (CSS, JavaScript, font…) that fails after the update (HTTP ≥ 400 or no answer). Fingerprints are ignored: `main.4f2a.css` and `main.9b03.css` are the same file | — |
+| Forms | `forms/` | A form that disappears, or whose `action`, `method`, Netlify attribute or fields change. Never filled, never sent | Each form against its provider (see below) |
+
+A regression fails the update, like a visual difference: the pull request is left open.
+An audit only raises an alert, in the report and the notification: what it finds does not come from the
+update, so it does not block it.
+
+**Form providers**: each form is then checked against the service it posts to, without sending anything.
+Providers live in `src/checks/forms/providers/`, listed in `providers/index.js` (first match wins):
+
+| Provider | File | Recognized by | Checks (alerts) |
+| --- | --- | --- | --- |
+| Netlify Forms | `netlify.js` | `data-netlify` or `netlify` attribute | A `name`. In production, the live page must no longer carry the attribute: Netlify removes it from the forms it registers, so a form that keeps it was not processed (form detection disabled in the Netlify UI?). A plain GET of the page. With a [Netlify token](#secrets): the form is registered in Netlify, with the same fields |
+| Brevo | `brevo.js` | `action` on `sibforms.com` | `EMAIL` field (upper case), hidden `locale` field, empty `email_address_check` honeypot. The endpoint answers (`HEAD`) |
+| Mailchimp | `mailchimp.js` | `action` on `list-manage.com` | `u` (account) and `id` (audience) parameters, `EMAIL` field, `b_…` honeypot of the embedded code. The endpoint answers (`HEAD`). With a [Mailchimp key](#secrets): the audience of `id` exists |
+| Other | — | No provider matches | An external endpoint must answer (`HEAD`: HTTP < 400, or 405 for a POST-only endpoint). An endpoint of the site (`/.netlify/functions/…`) is not called: it would run the function |
+
+### Add or remove a form provider
+
+- **Remove**: take it out of `PROVIDERS` in `src/checks/forms/providers/index.js` (and delete its file and its test).
+  Its forms are then checked as "other".
+- **Add**: create `src/checks/forms/providers/<name>.js`, add it to `PROVIDERS`, and its test in
+  `test/checks/forms/providers/<name>.test.js`. Full contract in `providers/index.js`:
+
+```js
+// src/checks/forms/providers/formspree.js — example
+import { actionUrl, hasField } from "./helpers.js";
+
+/** @type {import("./index.js").FormProvider} */
+export const formspree = {
+  id: "formspree",
+  name: "Formspree",
+  checkEndpoint: true, // HEAD request to the action
+  match: (form, { pageUrl }) => actionUrl(form, pageUrl)?.hostname === "formspree.io",
+  requirements: (form) => (hasField(form, "email") ? [] : ["no email field"]),
+  // audit: async (forms, site, options) => [{ form, ok, text }], // optional: checks of its own
+};
+```
+
+Add the pages with forms (contact, newsletter) to `website.pages` to have them tested.
+
+### Add or remove a check
+
+- **Remove**: take it out of `CHECKS` in `src/checks/index.js` (and delete its file and its test in `test/checks/`).
+- **Add**: create `src/checks/<name>.js`, add it to `CHECKS`, and its test in `test/checks/<name>.test.js`.
+  Probing, comparison, report and notifications go through `CHECKS`: nothing else to change.
+
+A check is an object (full contract in `src/checks/index.js`):
+
+```js
+// src/checks/headings.js — example: the main heading must not disappear
+/** @type {import("./index.js").Check} */
+export const headings = {
+  id: "headings", // key of its data in probe.json
+  label: "main heading", // name in the report
+  onePerPage: true, // same on every device: compared once per page
+  // setup(page, ctx) { … }, // optional: before the page loads (listeners)
+  probe: (page) => page.$$eval("h1", (nodes) => nodes.map((node) => node.textContent.trim())),
+  compare: (before = [], after = []) =>
+    before.filter((text) => !after.includes(text)).map((text) => ({ key: text, detail: "missing after the update" })),
+  // audit(probe, site) { … }, reportAudit(audit) { … }, alerts(audit) { … } // optional: alerts only
+};
+```
+
+## Secrets
+
+Every secret below is optional: without it, its step is skipped (and logged). The API calls only read
+(GET): nothing is sent, created or changed.
+
+| Secret | Used for | Where to find it |
+| --- | --- | --- |
+| `GH_TOKEN` | Clone the sites, open and merge the pull requests, push the reports | GitHub: Settings › Developer settings › Personal access tokens |
+| `DISCORD_WEBHOOK_URL` | Notifications | Discord: channel settings › Integrations › Webhooks |
+| `NETLIFY_AUTH_TOKEN` | Netlify Forms registered, for the sites of **your** Netlify account | Netlify: User settings › Applications › Personal access tokens › New access token ([link](https://app.netlify.com/user/applications#personal-access-tokens)) |
+| `NETLIFY_AUTH_TOKEN_<SITE>` | The same, for a site on the **client's** Netlify account (e.g. `NETLIFY_AUTH_TOKEN_JEANTET`) | The same page, from an account of the client's Netlify team |
+| `MAILCHIMP_API_KEY` / `MAILCHIMP_API_KEY_<SITE>` | Audience of the Mailchimp forms | Mailchimp: profile icon › Profile › Extras › API keys › Create A Key. The key ends with its data center (`…-us21`): keep it. New keys expire after one year |
+
+`<SITE>` is the `name` of the site config in upper case, other characters as `_`: `jeantet` → `JEANTET`,
+`le52-avocats` → `LE52_AVOCATS`. The secret of the site wins over the shared one.
+
+**Where to put them**
+
+- **GitHub Actions**: in the repository that runs the bot (`sebousan/maintenance.uncinq.dev`), Settings ›
+  Secrets and variables › Actions › New repository secret. Then hand each one to the bot in the workflow
+  (`.github/workflows/maintenance.yml`, step "Run maintenance"). A secret not created yet is empty: its step
+  is skipped.
+
+  ```yaml
+        - name: Run maintenance
+          env:
+            # …
+            NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+            NETLIFY_AUTH_TOKEN_JEANTET: ${{ secrets.NETLIFY_AUTH_TOKEN_JEANTET }}
+            MAILCHIMP_API_KEY: ${{ secrets.MAILCHIMP_API_KEY }}
+  ```
+
+- **Locally**: in the `.env` of the working directory (never committed), read by the CLI.
+- **Never in the YAML of a site**: it only holds `netlify.siteId` when needed (below), not a secret.
+
+**Netlify project**: the bot finds it among the projects of the token, from the domain of `website.url`.
+When the domain differs (site not live yet…), set its ID in the site config:
+
+```yaml
+netlify:
+  siteId: 3f6c1b2a-… # Netlify: project configuration › project details
+```
+
+**Safety**: variables named like a secret (`TOKEN`, `API_KEY`, `SECRET`…) are removed from the
+environment of the builds and npm install scripts (third-party code), and masked in the logs.
+A Netlify personal access token acts as the user who created it, on all their teams: give it an expiry date.
+
+## Project structure
+
+```txt
+bin/cli.js                 command line
+src/
+├── index.js               selects the sites, runs them one by one
+├── processSite.js         the run of one site, step by step
+├── config.js              shared constants
+├── steps/                 one step per file (update, screenshots, probe, compare, pull request…)
+├── checks/                interaction checks, listed in checks/index.js
+└── utils/
+    ├── build/             build before the update, Node dependencies
+    ├── compare/           screenshots and probes comparison
+    ├── config/            site configs: loading, validation
+    ├── git/               git, GitHub, push
+    ├── modules/           go.mod, release notes
+    ├── notifiers/         Discord, Slack, HTTP
+    ├── report/            Markdown report, job summary, report front matter
+    ├── toolchain/         Hugo, Dart Sass, versions of netlify.toml
+    └── *.js               exec, file, logger, paths, static server, CI
+test/                      mirrors src/ (test/checks/ for the checks)
+```
 
 ## Reports
 
@@ -144,6 +290,7 @@ on GitHub: one merged or closed since is recorded in its report (`resolution: me
 | `GIT_USER_EMAIL` | ✅ | Git user email for commits |
 | `GIT_USER_NAME` | ✅ | Git user name for commits |
 | `BOT_CACHE_DIR` | | Cache folder (Hugo and Dart Sass); default `$XDG_CACHE_HOME/hugo-maintenance-bot` or `~/.cache/hugo-maintenance-bot` |
+| `NETLIFY_AUTH_TOKEN[_<SITE>]`, `MAILCHIMP_API_KEY[_<SITE>]` | | Optional API checks of the forms, see [Secrets](#secrets) |
 
 For local runs, put them in a `.env` file: it is read by the CLI and never overrides the real environment.
 
@@ -155,7 +302,7 @@ For local runs, put them in a `.env` file: it is read by the CLI and never overr
 - Secrets are removed from the environment of third-party code: `npm install` scripts, PostCSS…
 - Git hooks of the cloned sites are not run; the global git config is never modified.
 - Only tracked files are committed in the sites; only the site's report paths in the maintenance repository.
-- Logs mask the token and webhook URLs.
+- Logs mask the token, the webhook URLs and every variable named like a secret (`TOKEN`, `API_KEY`…).
 - Hugo binaries come from the official GitHub releases, are checked against their published SHA-256
   and must report the expected version before being cached.
 - Dart Sass comes from its official GitHub releases, is checked against the SHA-256 GitHub records for

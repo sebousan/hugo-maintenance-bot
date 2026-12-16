@@ -12,7 +12,7 @@ import {
   generateFullReport,
   generateModulesSection,
   generateTraceReport,
-} from "../src/utils/markdownGenerator.js";
+} from "../src/utils/report/markdownGenerator.js";
 import { screenshotDir, screenshotFileName } from "../src/utils/paths.js";
 
 const site = {

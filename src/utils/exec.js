@@ -2,14 +2,13 @@
 import { execFile, spawn } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
+import { SECRET_ENV_PATTERN } from "./secrets.js";
 
 const execFileAsync = promisify(execFile);
 
-/** Variables never handed to third-party code (npm install scripts, PostCSS plugins…) */
-const SECRET_ENV_PATTERN = /TOKEN|SECRET|PASSWORD|WEBHOOK|API_KEY|PRIVATE_KEY|^SMTP_|^GIT_CONFIG_/i;
-
 /**
- * Returns a copy of the environment without secrets
+ * Returns a copy of the environment without secrets (see utils/secrets.js), for
+ * third-party code: npm install scripts, PostCSS plugins…
  * @param {Record<string, string>} [extra] - Variables to add
  * @returns {Record<string, string>}
  */

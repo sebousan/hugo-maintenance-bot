@@ -1,11 +1,12 @@
-// utils/validateSite.js
-import { DEVICES, PACKAGE_MANAGERS } from "../config.js";
+// utils/config/validateSite.js
+import { DEVICES, PACKAGE_MANAGERS } from "../../config.js";
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/i;
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
 const BRANCH_PATTERN = /^(?!-)(?!.*\.\.)(?!.*\/\/)[\w./-]+(?<![/.])$/;
 const PAGE_PATTERN = /^\/(?!\/)\S*$/;
 const VERSION_PATTERN = /^v\d+$/;
+const NETLIFY_SITE_ID_PATTERN = /^[\w.-]+$/;
 
 /**
  * Validates a site config and fills in the defaults. Its values end up in
@@ -60,6 +61,11 @@ export function normalizeSite(raw, { group, file }) {
 
   if (raw.packageManager != null && !PACKAGE_MANAGERS.includes(raw.packageManager)) {
     throw new Error(`"packageManager" must be one of ${PACKAGE_MANAGERS.join(", ")}`);
+  }
+
+  // Optional: the Netlify project is otherwise found from website.url with the Netlify token
+  if (raw.netlify?.siteId != null && !NETLIFY_SITE_ID_PATTERN.test(String(raw.netlify.siteId))) {
+    throw new Error(`invalid "netlify.siteId": "${raw.netlify.siteId}"`);
   }
 
   if (raw.autoUpdate != null && typeof raw.autoUpdate !== "boolean") {

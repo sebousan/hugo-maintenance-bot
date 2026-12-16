@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { isCI } from "../src/utils/ci.js";
-import { selectSites } from "../src/utils/websites.js";
+import { selectSites } from "../src/utils/config/websites.js";
 
 const auto = { name: "auto", autoUpdate: true };
 const manual = { name: "manual", autoUpdate: false };

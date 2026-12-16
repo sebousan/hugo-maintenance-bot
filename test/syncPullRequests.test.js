@@ -6,7 +6,7 @@ import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { syncPullRequests } from "../src/steps/syncPullRequests.js";
 import { buildNotificationPayload } from "../src/utils/notifiers/message.js";
-import { parsePullRequestUrl, readFrontMatter, setFrontMatter } from "../src/utils/reports.js";
+import { parsePullRequestUrl, readFrontMatter, setFrontMatter } from "../src/utils/report/reports.js";
 
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 

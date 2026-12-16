@@ -2,7 +2,7 @@
 import { pathExists } from "../utils/file.js";
 import { logger } from "../utils/logger.js";
 import { contentDir, screenshotDir } from "../utils/paths.js";
-import { commitAndPush } from "../utils/pushChanges.js";
+import { commitAndPush } from "../utils/git/pushChanges.js";
 
 /**
  * Commits and pushes the screenshots and the report of a site to the

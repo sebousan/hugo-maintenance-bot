@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import { after, afterEach, before, describe, it } from "node:test";
-import { fetchDigests, installDartSass, resolveDartSass, sassAsset } from "../src/utils/sass.js";
+import { fetchDigests, installDartSass, resolveDartSass, sassAsset } from "../src/utils/toolchain/sass.js";
 
 describe("sassAsset", () => {
   it("names the archive of each supported platform", () => {

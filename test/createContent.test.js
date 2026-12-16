@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { createContent } from "../src/steps/createContent.js";
-import { generateTraceReport } from "../src/utils/markdownGenerator.js";
+import { generateTraceReport } from "../src/utils/report/markdownGenerator.js";
 
 const site = { name: "demo", title: "Demo: site", locale: "fr-FR" };
 const date = "2026-12-13";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { detectHugolifyStack, detectHugolifyVersion, diffGoMod, parseGoModRequires } from "../src/utils/gomod.js";
+import { detectHugolifyStack, detectHugolifyVersion, diffGoMod, parseGoModRequires } from "../src/utils/modules/gomod.js";
 
 const V1 = `module github.com/sebousan/site
 

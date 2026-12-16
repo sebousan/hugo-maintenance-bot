@@ -6,7 +6,7 @@ const MAX_FIELD_LENGTH = 1000;
 
 const STATUSES = {
   OK: { icon: "✅", label: "No visual difference" },
-  Fail: { icon: "❌", label: "Visual differences detected: review needed" },
+  Fail: { icon: "❌", label: "Differences detected: review needed" },
   Error: { icon: "💥", label: "Maintenance failed" },
   // Follow-up of the pull request of a failed update (see syncPullRequests)
   Fixed: { icon: "✅", label: "Visual differences reviewed: pull request merged" },
@@ -29,6 +29,8 @@ const truncate = (text, max = MAX_FIELD_LENGTH) => (text.length > max ? `${text.
  * @param {boolean} [params.merged] - Whether the pull request was merged
  * @param {string|null} [params.version] - Hugolify major version
  * @param {Array<string>} [params.diffPages] - Pages with visual differences
+ * @param {Array<Object>} [params.interactionProblems] - Menus, JavaScript errors, forms broken by the update
+ * @param {Array<{ text: string }>} [params.interactionAlerts] - Alerts of the checks' audits (e.g. a form endpoint down)
  * @param {Array<string>} [params.unavailablePages] - Pages captured neither before nor after
  * @param {Array<Object>} [params.updatedModules] - Updated Hugo modules (with `breaking`, see collectModuleChanges)
  * @param {string} [params.error] - Error message when status is "Error"
@@ -41,6 +43,8 @@ export function buildNotificationPayload({
   merged = false,
   version = null,
   diffPages = [],
+  interactionProblems = [],
+  interactionAlerts = [],
   unavailablePages = [],
   updatedModules = [],
   error,
@@ -67,6 +71,15 @@ export function buildNotificationPayload({
 
   if (diffPages.length > 0) {
     fields.push({ name: "Pages with visual differences", value: truncate(diffPages.join("\n")) });
+  }
+
+  if (interactionProblems.length > 0) {
+    const problems = interactionProblems.map((p) => `${p.page} (${p.device}): ${p.label}${p.key ? ` ${p.key}` : ""}`);
+    fields.push({ name: "Broken interactions", value: truncate(problems.join("\n")) });
+  }
+
+  if (interactionAlerts.length > 0) {
+    fields.push({ name: "⚠️ Alerts", value: truncate(interactionAlerts.map((alert) => alert.text).join("\n")) });
   }
 
   if (unavailablePages.length > 0) {

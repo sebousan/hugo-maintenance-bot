@@ -1,11 +1,11 @@
-// utils/hugo.js
+// utils/toolchain/hugo.js
 import { chmod, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { CACHE_DIR } from "../config.js";
+import { CACHE_DIR } from "../../config.js";
 import { download, get } from "./download.js";
-import { run } from "./exec.js";
-import { pathExists } from "./file.js";
-import { logger } from "./logger.js";
+import { run } from "../exec.js";
+import { pathExists } from "../file.js";
+import { logger } from "../logger.js";
 import { localHugoVersion } from "./toolchain.js";
 
 const RELEASES_URL = "https://github.com/gohugoio/hugo/releases/download";

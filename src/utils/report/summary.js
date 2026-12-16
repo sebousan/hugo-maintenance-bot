@@ -1,6 +1,6 @@
-// utils/summary.js
+// utils/report/summary.js
 import { appendFile } from "node:fs/promises";
-import { logger, redact } from "./logger.js";
+import { logger, redact } from "../logger.js";
 
 const ICONS = {
   OK: "✅",
@@ -66,9 +66,15 @@ export async function writeSummary(results, date) {
 
   const rows = results.map((result) => {
     const { site, status, version, prUrl, merged, error, reportError, diffPages = [], unavailablePages = [] } = result;
+    const { interactionProblems = [], interactionAlerts = [] } = result;
     const pr = prUrl ? `[PR](${prUrl})${merged ? " merged" : " open"}` : "";
     const problem = error ?? (reportError && `⚠️ Report not pushed: ${reportError}`);
-    const pages = [diffPages.join(", "), unavailablePages.length ? `not checked: ${unavailablePages.join(", ")}` : ""];
+    const pages = [
+      diffPages.join(", "),
+      interactionProblems.length ? `interactions: ${[...new Set(interactionProblems.map((p) => p.page))].join(", ")}` : "",
+      interactionAlerts.length ? `alerts: ${interactionAlerts.length}` : "",
+      unavailablePages.length ? `not checked: ${unavailablePages.join(", ")}` : "",
+    ];
     const details = (problem ? redact(problem).split("\n")[0] : pages.filter(Boolean).join(" · ")).replaceAll("|", "\\|");
     return `| ${site.title} | ${site.group} | ${version ?? site.version ?? "?"} | ${ICONS[status] ?? ""} ${status} | ${pr} | ${details} |`;
   });

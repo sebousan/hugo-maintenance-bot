@@ -5,8 +5,8 @@ import { syncPullRequests } from "./steps/syncPullRequests.js";
 import { isCI } from "./utils/ci.js";
 import { logger } from "./utils/logger.js";
 import { notify } from "./utils/notifiers/index.js";
-import { writePullRequestsSummary, writeSummary } from "./utils/summary.js";
-import { loadSites, selectSites } from "./utils/websites.js";
+import { writePullRequestsSummary, writeSummary } from "./utils/report/summary.js";
+import { loadSites, selectSites } from "./utils/config/websites.js";
 
 /**
  * Runs the Hugo modules maintenance

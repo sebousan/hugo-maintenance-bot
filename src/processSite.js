@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { cleanupTempDir } from "./steps/cleanupTempDir.js";
 import { commitMaintenance } from "./steps/commitMaintenance.js";
+import { compareInteractions } from "./steps/compareInteractions.js";
 import { compareScreenshots } from "./steps/compareScreenshots.js";
 import { createBranch } from "./steps/createBranch.js";
 import { createContent } from "./steps/createContent.js";
@@ -11,14 +12,15 @@ import { createPullRequest } from "./steps/createPullRequest.js";
 import { createScreenshots } from "./steps/createScreenshots.js";
 import { findOpenPullRequest } from "./steps/findOpenPullRequest.js";
 import { mergePullRequest } from "./steps/mergePullRequest.js";
+import { probePages } from "./steps/probePages.js";
 import { recordTrace } from "./steps/recordTrace.js";
 import { updateModules } from "./steps/updateModules.js";
 import { summarizeStderr } from "./utils/exec.js";
-import { getOctokit } from "./utils/github.js";
+import { getOctokit } from "./utils/git/github.js";
 import { logger } from "./utils/logger.js";
-import { generateFullReport } from "./utils/markdownGenerator.js";
+import { generateFullReport } from "./utils/report/markdownGenerator.js";
 import { notify } from "./utils/notifiers/index.js";
-import { collectModuleChanges } from "./utils/releaseNotes.js";
+import { collectModuleChanges } from "./utils/modules/releaseNotes.js";
 import { startStaticServer } from "./utils/staticServer.js";
 
 /**
@@ -35,7 +37,8 @@ function checkVersion(site, detected) {
 }
 
 /**
- * Screenshots a local build, served on a temporary local server
+ * Screenshots a local build and probes its interactions (menus, JavaScript
+ * errors, forms), served on a temporary local server
  * @param {Object} site
  * @param {string} date
  * @param {string} publicPath
@@ -45,6 +48,7 @@ async function screenshotLocalBuild(site, date, publicPath, type) {
   const server = await startStaticServer(publicPath);
   try {
     await createScreenshots(site, { type, date, baseUrl: server.url });
+    await probePages(site, { type, date, baseUrl: server.url });
   } finally {
     await server.close();
   }
@@ -101,13 +105,22 @@ export async function processSite(site, { date, dryRun = false, systemHugo = fal
     // 2–3. Screenshots before and after the update, both from local builds: only the modules
     // differ. The live site stands in for "before" when the branch did not build.
     if (beforePath) await screenshotLocalBuild(site, date, beforePath, "before");
-    else await createScreenshots(site, { type: "before", date, baseUrl: site.website.url });
+    else {
+      await createScreenshots(site, { type: "before", date, baseUrl: site.website.url });
+      await probePages(site, { type: "before", date, baseUrl: site.website.url });
+    }
     await screenshotLocalBuild(site, date, publicPath, "after");
 
-    // 4. Compare
+    // 4. Compare the screenshots, then what they cannot see: menus, JavaScript errors, forms.
+    // A regression of either leaves the pull request open
+    const before = beforePath ? "build" : "live";
+    const screenshots = await compareScreenshots(site, { date });
+    const interactions = await compareInteractions(site, { date, before });
     const comparison = {
-      ...(await compareScreenshots(site, { date })),
-      before: beforePath ? "build" : "live",
+      ...screenshots,
+      status: screenshots.status === "Fail" || interactions.status === "Fail" ? "Fail" : "OK",
+      before,
+      interactions,
     };
     const reportParams = { site, date, comparison, updatedModules, version };
 
@@ -143,6 +156,8 @@ export async function processSite(site, { date, dryRun = false, systemHugo = fal
       version,
       updatedModules,
       diffPages: comparison.diffPages,
+      interactionProblems: interactions.problems,
+      interactionAlerts: interactions.alerts,
       unavailablePages: comparison.unavailablePages,
       prUrl: pr?.url ?? null,
       merged,

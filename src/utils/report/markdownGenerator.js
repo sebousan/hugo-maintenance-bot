@@ -1,5 +1,7 @@
-// utils/markdownGenerator.js
-import { screenshotUrl } from "./paths.js";
+// utils/report/markdownGenerator.js
+import { CHECKS } from "../../checks/index.js";
+import { SCREENSHOTS_URL } from "../../config.js";
+import { screenshotUrl } from "../paths.js";
 
 /** GitHub refuses pull request bodies over 65,536 characters */
 const MAX_PR_BODY_LENGTH = 60_000;
@@ -82,6 +84,63 @@ export function generateStatusSection({ site, date, comparison, version = null, 
         }
       }
     }
+  }
+
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Generates the interactions section: the regressions found by the checks
+ * (see checks/index.js), then what their audits report
+ * @param {Object} params
+ * @param {Object} params.site
+ * @param {string} params.date
+ * @param {Object} params.comparison - With `interactions` (see compareInteractions)
+ * @param {boolean} [params.includeImages] - Embed the screenshots attached to the problems
+ * @param {ReadonlyArray<Object>} [params.checks]
+ * @returns {string}
+ */
+export function generateInteractionsSection({ site, date, comparison, includeImages = true, checks = CHECKS }) {
+  const interactions = comparison.interactions;
+  if (!interactions) return "";
+
+  const lines = ["## Interactions", ""];
+  if (!interactions.checked) {
+    lines.push("⚠️ Not tested: the pages could not be probed.");
+    return `${lines.join("\n")}\n`;
+  }
+
+  const checked = checks.map((check) => check.label).join(", ");
+  if (interactions.problems.length === 0) lines.push(`✅ No regression (${checked}).`);
+  else {
+    lines.push("❌ Regressions:", "");
+    for (const problem of interactions.problems) {
+      const subject = problem.key ? `${problem.label} « ${problem.key} »` : problem.label;
+      lines.push(`- ${problem.page} (${problem.device}): ${subject} — ${problem.detail}`);
+    }
+    if (includeImages) {
+      const url = (type, file) => `${SCREENSHOTS_URL}/${site.name}/${date}/${type}/${file}`;
+      for (const problem of interactions.problems) {
+        if (!problem.screenshots?.before) continue;
+        const after = problem.screenshots.after ? `![After](${url("after", problem.screenshots.after)} "After")` : "—";
+        lines.push(
+          "",
+          `### ${problem.label} « ${problem.key} », ${problem.page} (${problem.device})`,
+          "",
+          "| Before | After |",
+          "|--------|-------|",
+          `| ![Before](${url("before", problem.screenshots.before)} "Before") | ${after} |`
+        );
+      }
+    }
+  }
+  if (interactions.skipped?.length) {
+    lines.push("", `Not compared with the live site (another environment): ${interactions.skipped.join(", ")}.`);
+  }
+
+  for (const check of checks) {
+    const audit = check.reportAudit?.(interactions.audits?.[check.id]) ?? [];
+    if (audit.length) lines.push("", ...audit);
   }
 
   return `${lines.join("\n")}\n`;
@@ -236,6 +295,7 @@ export function generateFullReport({
   const report = [
     generateDateSection(date, site.locale),
     generateStatusSection({ site, date, comparison, version, includeImages: includeScreenshots }),
+    generateInteractionsSection({ site, date, comparison, includeImages: includeScreenshots }),
     generateUnavailableSection(site, comparison.unavailablePages),
     generateModulesSection(updatedModules),
     generateBreakingSection(updatedModules),

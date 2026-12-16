@@ -1,4 +1,4 @@
-// utils/download.js
+// utils/toolchain/download.js
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { Readable, Transform } from "node:stream";

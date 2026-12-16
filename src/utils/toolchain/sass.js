@@ -1,11 +1,11 @@
-// utils/sass.js
+// utils/toolchain/sass.js
 import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { CACHE_DIR } from "../config.js";
+import { CACHE_DIR } from "../../config.js";
 import { download, get } from "./download.js";
-import { run } from "./exec.js";
-import { pathExists } from "./file.js";
-import { logger } from "./logger.js";
+import { run } from "../exec.js";
+import { pathExists } from "../file.js";
+import { logger } from "../logger.js";
 
 const RELEASES_API = "https://api.github.com/repos/sass/dart-sass/releases/tags";
 const RELEASES_URL = "https://github.com/sass/dart-sass/releases/download";

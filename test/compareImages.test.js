@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { PNG } from "pngjs";
-import { compareImages } from "../src/utils/compareImages.js";
+import { compareImages } from "../src/utils/compare/compareImages.js";
 
 /** Plain white PNG, optionally with a black rectangle */
 function png(width, height, box = null) {

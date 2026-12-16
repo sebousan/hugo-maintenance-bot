@@ -1,8 +1,8 @@
-// utils/reports.js
+// utils/report/reports.js
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
-import { CONTENT_DIR } from "../config.js";
+import { CONTENT_DIR } from "../../config.js";
 
 const FRONT_MATTER = /^---\n([\s\S]*?\n)?---\n/;
 const PULL_REQUEST = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)\/?$/;

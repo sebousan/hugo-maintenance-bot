@@ -1,5 +1,5 @@
-// utils/releaseNotes.js
-import { logger } from "./logger.js";
+// utils/modules/releaseNotes.js
+import { logger } from "../logger.js";
 
 /** Go pseudo-version: v0.0.0-20261211083300-8eae4331f261, v0.265.1-0.20261211185915-bc3f40176b3c… */
 const PSEUDO_VERSION = /[-.]\d{14}-([0-9a-f]{12})$/;

@@ -2,7 +2,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PNG } from "pngjs";
-import { compareImages } from "../utils/compareImages.js";
+import { compareImages } from "../utils/compare/compareImages.js";
 import { logger } from "../utils/logger.js";
 import { screenshotDir, screenshotFileName } from "../utils/paths.js";
 

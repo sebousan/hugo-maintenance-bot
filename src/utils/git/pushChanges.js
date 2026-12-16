@@ -1,8 +1,8 @@
-// utils/pushChanges.js
+// utils/git/pushChanges.js
 import { setTimeout as sleep } from "node:timers/promises";
-import { run, summarizeStderr } from "./exec.js";
+import { run, summarizeStderr } from "../exec.js";
 import { currentBranch, gitIdentityEnv } from "./git.js";
-import { logger } from "./logger.js";
+import { logger } from "../logger.js";
 
 /**
  * Commits the given paths of the maintenance repository (the working directory)

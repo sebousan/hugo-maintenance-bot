@@ -1,5 +1,5 @@
-// utils/git.js
-import { run } from "./exec.js";
+// utils/git/git.js
+import { run } from "../exec.js";
 
 /**
  * Environment giving git access to GitHub with GH_TOKEN, without putting the

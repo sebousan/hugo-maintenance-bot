@@ -1,4 +1,4 @@
-// utils/gomod.js
+// utils/modules/gomod.js
 
 /**
  * Parses the `require` directives of a go.mod file

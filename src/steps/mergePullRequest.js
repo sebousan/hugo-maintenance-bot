@@ -1,6 +1,6 @@
 // steps/mergePullRequest.js
 import { setTimeout as sleep } from "node:timers/promises";
-import { getOctokit, splitRepo } from "../utils/github.js";
+import { getOctokit, splitRepo } from "../utils/git/github.js";
 import { logger } from "../utils/logger.js";
 
 /** mergeable_state values meaning "ready to merge" */

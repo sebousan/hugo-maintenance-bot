@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.4.0
+
+### Features
+
+- **Interaction checks**, before and after the update, on every page and device: what a static screenshot
+  cannot see. A regression fails the update (the pull request is left open), like a visual difference.
+  Each check is a file of `src/checks/`, listed in `src/checks/index.js`: easy to add or remove one.
+  - Menus: each toggle with `aria-expanded` in the header or the navigation must still open. The opened
+    menu is screenshotted and shown in the report.
+  - JavaScript errors: a new error after the update (not compared against the live site).
+  - Files: a CSS, JavaScript or font file of the site that fails after the update (fingerprints ignored).
+  - Forms: a form that disappears, or whose action, method or fields change. Never filled, never sent.
+- **Form providers**, in `src/checks/forms/providers/` (easy to add or remove one), checked without
+  sending anything; a problem raises an alert, it does not block the update:
+  - Netlify Forms: a `name`; processed in production (the live page no longer carries `data-netlify`);
+    with a Netlify token, registered in Netlify with the same fields.
+  - Brevo: `EMAIL`, `locale` and `email_address_check` fields; the endpoint answers.
+  - Mailchimp: `u` and `id` parameters, `EMAIL` field, `b_…` honeypot; the endpoint answers; with a
+    Mailchimp key, the audience exists.
+  - Other: an external endpoint must answer (`HEAD`); an endpoint of the site is not called.
+- **Per-site secrets**: `NETLIFY_AUTH_TOKEN_<SITE>` and `MAILCHIMP_API_KEY_<SITE>` win over the shared
+  `NETLIFY_AUTH_TOKEN` and `MAILCHIMP_API_KEY`. Without them, the API checks are skipped. See the README,
+  Secrets. Optional `netlify.siteId` in a site config, when the project is not found from `website.url`.
+
+### Security
+
+- Every variable named like a secret (`TOKEN`, `API_KEY`…) is masked in the logs, not only a fixed list.
+
+### Refactoring
+
+- `src/utils/` grouped in folders: `build/`, `compare/`, `config/`, `git/`, `modules/`, `report/`,
+  `toolchain/`. `updateModules.js` split: build before the update and Node dependencies in `utils/build/`.
+- `.claude/settings.local.json` ignored by git.
+
 ## 2.3.1
 
 ### Fixes

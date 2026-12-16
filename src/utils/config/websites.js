@@ -1,9 +1,9 @@
-// utils/websites.js
+// utils/config/websites.js
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
-import { DATAS_DIR } from "../config.js";
-import { logger } from "./logger.js";
+import { DATAS_DIR } from "../../config.js";
+import { logger } from "../logger.js";
 import { normalizeSite } from "./validateSite.js";
 
 const isYamlFile = (file) => /\.ya?ml$/i.test(file);

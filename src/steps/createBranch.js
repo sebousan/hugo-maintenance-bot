@@ -1,7 +1,7 @@
 // steps/createBranch.js
 import { BRANCH_PREFIX } from "../config.js";
 import { run } from "../utils/exec.js";
-import { gitAuthEnv, gitIdentityEnv } from "../utils/git.js";
+import { gitAuthEnv, gitIdentityEnv } from "../utils/git/git.js";
 import { logger } from "../utils/logger.js";
 
 /**

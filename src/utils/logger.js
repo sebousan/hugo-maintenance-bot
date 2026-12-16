@@ -1,5 +1,6 @@
 // utils/logger.js
 import { styleText } from "node:util";
+import { SECRET_ENV_PATTERN } from "./secrets.js";
 
 /** Environment variables whose values must never reach the logs */
 const SECRET_ENV_VARS = ["GH_TOKEN", "GITHUB_TOKEN", "DISCORD_WEBHOOK_URL", "SLACK_WEBHOOK_URL"];
@@ -14,8 +15,9 @@ const IS_GITHUB_ACTIONS = process.env.GITHUB_ACTIONS === "true";
  */
 export function redact(message) {
   let text = String(message);
-  for (const name of SECRET_ENV_VARS) {
-    const value = process.env[name];
+  // The listed variables, and every variable named like a secret (NETLIFY_AUTH_TOKEN_<SITE>, MAILCHIMP_API_KEY…)
+  for (const [name, value] of Object.entries(process.env)) {
+    if (!SECRET_ENV_VARS.includes(name) && !SECRET_ENV_PATTERN.test(name)) continue;
     if (value && value.length >= 8) text = text.replaceAll(value, "***");
   }
   return text;

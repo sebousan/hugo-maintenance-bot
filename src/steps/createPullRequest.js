@@ -1,5 +1,5 @@
 // steps/createPullRequest.js
-import { getOctokit, splitRepo } from "../utils/github.js";
+import { getOctokit, splitRepo } from "../utils/git/github.js";
 import { logger } from "../utils/logger.js";
 
 /**

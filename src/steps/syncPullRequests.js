@@ -1,10 +1,10 @@
 // steps/syncPullRequests.js
 import { summarizeStderr } from "../utils/exec.js";
-import { getOctokit } from "../utils/github.js";
+import { getOctokit } from "../utils/git/github.js";
 import { logger } from "../utils/logger.js";
 import { notify } from "../utils/notifiers/index.js";
-import { commitAndPush } from "../utils/pushChanges.js";
-import { listReports, parsePullRequestUrl, updateReport } from "../utils/reports.js";
+import { commitAndPush } from "../utils/git/pushChanges.js";
+import { listReports, parsePullRequestUrl, updateReport } from "../utils/report/reports.js";
 
 /** A resolution older than this is recorded without notification (reports of bot < 2, outages…) */
 const NOTIFY_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;

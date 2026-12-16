@@ -5,7 +5,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { after, afterEach, before, describe, it } from "node:test";
-import { assetCandidates, installHugo, parseChecksums, resolveHugo } from "../src/utils/hugo.js";
+import { assetCandidates, installHugo, parseChecksums, resolveHugo } from "../src/utils/toolchain/hugo.js";
 
 describe("assetCandidates", () => {
   it("prefers the extended edition, per platform", () => {

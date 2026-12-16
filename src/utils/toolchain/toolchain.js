@@ -1,7 +1,7 @@
-// utils/toolchain.js
+// utils/toolchain/toolchain.js
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { run } from "./exec.js";
+import { run } from "../exec.js";
 
 const VERSION_KEYS = { hugo: "HUGO_VERSION", go: "GO_VERSION", sass: "DART_SASS_VERSION" };
 
